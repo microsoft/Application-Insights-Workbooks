@@ -9,9 +9,9 @@ const TemplateExtensions = ['.workbook', '.cohort', '.armtemplate'];
 const TemplateRoots = ['Workbooks', 'Cohorts', 'gallery'];
 // Existing generator errors that are tolerated. Do not add to this list.
 const KnownGeneratorErrors = [
-    'File name exceeds 99ch limit Network',
-    'File name exceeds 99ch limit Product Analytics using the Click Analytics Plugin-HEART',
-    'File name exceeds 99ch limit Virtual Machines - Performance Analysis-Performance Analysis for a Group of VMs'
+    'File name exceeds 99ch limit Network Insights-PrivateLinkServiceWorkbooks-NetworkInsights-PrivateLinkServiceMetrics-Minified.json',
+    'File name exceeds 99ch limit Product Analytics using the Click Analytics Plugin-HEART Analytics Section - Feature Drill-Down.json',
+    'File name exceeds 99ch limit Virtual Machines - Performance Analysis-Performance Analysis for a Group of VMs (Azure Preview).json'
 ];
 const FixtureFolderNames = ['test', 'tests', 'fixture', 'fixtures', '__fixtures__'];
 
@@ -107,7 +107,7 @@ smoke('generateTemplates.js smoke test...', function () {
 
             const result = spawnSync(process.execPath, [path.join(tmp, 'scripts', 'generateTemplates.js'), tmp, 'dev'], { encoding: 'utf8' });
             assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-            const errors = (result.stdout.match(/ERROR: [^\r\n]*/g) || []).filter(line => !KnownGeneratorErrors.some(known => line.includes(known)));
+            const errors = (result.stdout.match(/ERROR: [^\r\n]*/g) || []).filter(line => !KnownGeneratorErrors.some(known => line.trim() === known || line === 'ERROR: ' + known));
             assert.deepEqual(errors, [], 'generateTemplates.js reported new errors');
 
             const output = walk(path.join(tmp, 'output', 'package'));

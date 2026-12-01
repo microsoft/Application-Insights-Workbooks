@@ -68,17 +68,17 @@ You can add automated tests for your workbook. The PR build runs them **only whe
 ### How to add a test
 1. Create a `*.test.js` file in your workbook folder, for example `Workbooks/SDKStats/SDKStats.test.js`.
 2. Use `mocha` and `chai`. Load your workbook with `readWorkbook` from `test/helpers/workbook.js`, or build paths from `__dirname`.
-3. Run it locally: `npx mocha "Workbooks/<YourFolder>/**/*.test.js"`.
+3. Run it locally: `npx mocha --forbid-only "Workbooks/<YourFolder>/**/*.test.js"`.
 
 ### Rules
-These rules keep `scripts/generateTemplates.js` working. The checks in `test/workbookTestGuards.js` run on every PR and fail the build if you break a rule.
+These rules keep `scripts/generateTemplates.js` working. The checks in `test/workbookTestGuards.js` run on every PR. They fail the build for the location, naming, test data and `require` rules. You must follow the other rules yourself.
 
 - Test files go in `Workbooks/<YourFolder>/`. Not in `Cohorts/` or `gallery/`.
 - Name test files `*.test.js`.
 - Do not add test data ending in `.workbook`, `.cohort`, `.armtemplate` or `.json` in folders named `test`, `tests`, `fixture`, `fixtures` or `__fixtures__`. The scripts read them as real templates. Keep test data inside the test file.
 - Only `require` Node built-ins, relative files, or packages in the root `package.json`.
 - Do not generate extra files when your tests run (for example logs or output files) inside `Workbooks/`, `Cohorts/` or `gallery/`.
-- Do not use `.only`. It fails the build.
+- Do not use `.only`. It fails the build when your workbook tests run.
 
 ### Best practices
 - **Test behavior that can break.** Check parameters, query filters, conditional visibility, links between workbooks and other things a change could break by mistake. Skip checks that only repeat the workbook content.
