@@ -170,16 +170,11 @@ There is a special case gallery for templates that can be associated with all Az
 
 # How to make changes (add, modify templates)
 
-1. Clone the repo, if you haven't already. If you have already, `git checkout master` and `git pull` to make sure you are up to date
-2. Create a new branch `git checkout -b nameOfNewBranch`
-3. Create a folder in the `Workbooks` folder, or find an existing category folder if you are making a new category
-4. Within that folder, create a new folder for your new workbook.  Put your .workbook file there.
-    * the "id" for your workbook will be the folder path itself, like `Workbooks\My New Category\My New Workbook\my workbook.workbook` would have an id of `My New Category\My New Workbook`
-5. Add your template to a gallery by adding an entry for your category and template in the gallery file under the `\gallery` folder
-6. Optional: add tests for your workbook. See [Add tests for your workbook](#add-tests-for-your-workbook).
-7. Add your new files to the branch with the appropriate `git add` command
-8. Commit your changes to your branch with git commit, with a useful message, like `git commit -m "Adding my new workbook to my new category"`
-9. Push your branch to the github repo via git push: `git push -u origin nameOfNewBranch`
+1. Create a folder in the `Workbooks` folder, or find an existing category folder if you are making a new category.
+2. Within that folder, create a new folder for your new workbook. Put your .workbook file there.
+    * The "id" for your workbook is the folder path itself. For example, `Workbooks\My New Category\My New Workbook\my workbook.workbook` has an id of `My New Category\My New Workbook`.
+3. Add your template to a gallery by adding an entry for your category and template in the gallery file under the `\gallery` folder.
+4. Optional: add tests for your workbook. See [Add tests for your workbook](#add-tests-for-your-workbook).
 
 # Add tests for your workbook
 
@@ -194,7 +189,7 @@ You can add automated tests (mocha and chai) for your workbook. They run in the 
 See [Testing](./Testing.md) on how to test your changes.
 # How to publish your changes
 
-1. After you are done, push your branch to the github repo via git push: `git push -u origin nameOfNewBranch`
+1. Push your branch to GitHub.
 2. Ensure that if you are adding a new template, it has a corresponding entry in the gallery files.
 3. If you are adding a new template and/or gallery file, and you would like to take ownership of the files, add an entry for your team in `CODEOWNERS`. CODEOWNERS entries should be teams, not individuals.
 4. In Github, create a pull request for your new branch to master. Again, use useful text for the name of your PR and in the PR, describe what you are changing, what your workbook does, add a screenshot if possible.
