@@ -77,7 +77,7 @@ These rules keep `scripts/generateTemplates.js` working. The checks in `test/wor
 - Name test files `*.test.js`.
 - Do not add test data ending in `.workbook`, `.cohort`, `.armtemplate` or `.json` in folders named `test`, `tests`, `fixture`, `fixtures` or `__fixtures__`. The scripts read them as real templates. Keep test data inside the test file.
 - Only `require` Node built-ins, relative files, or packages in the root `package.json`.
-- Do not write files into `Workbooks/`, `Cohorts/` or `gallery/`.
+- Do not generate extra files when your tests run (for example logs or output files) inside `Workbooks/`, `Cohorts/` or `gallery/`.
 - Do not use `.only`. It fails the build.
 
 ### What runs when
