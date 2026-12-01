@@ -60,3 +60,18 @@ If after trying these steps you can't deploy your gallery or templates, [file an
 > As of June 2024, a previous third testing option, for uploading an entire template gallery package to an external site or storage account for testing, is no longer available. 
 >
 > Passing the `feature.workbookGalleryRedirect` feature flag will be ignored. Use the [Redirecting to a GitHub branch](#redirecting-the-gallery-to-a-github-branch) instructions above instead.
+
+## Workbook-specific automated tests
+
+Template owners can add automated tests that run in the PR build **only when their workbook folder is changed**.
+
+1. Create a `*.test.js` file anywhere inside your workbook folder, for example `Workbooks/SDKStats/SDKStats.test.js`. It uses mocha and chai (already installed). See that file for an example. `test/helpers/workbook.js` has helpers to load a workbook.
+2. If the PR changes any file in `Workbooks/<YourFolder>/`, the `workbook-tests` check runs every `*.test.js` in that folder. If a test fails, the PR build fails. PRs that do not touch your folder never run your tests.
+3. Run your tests locally with `npx mocha "Workbooks/<YourFolder>/**/*.test.js"`.
+
+Rules, so the template packaging scripts (`scripts/generateTemplates.js`) keep working. The `test/workbookTestGuards.js` checks enforce them on every PR:
+
+- Tests must be `.js` files inside `Workbooks/<YourFolder>/`. Do not put tests under `Cohorts/` or `gallery/`.
+- Do not add test data files that end in `.workbook`, `.cohort` or `.armtemplate`, or that are `.json` under `gallery/`. The scripts treat them as real templates. Keep test data inside the test file or use another extension.
+- Only `require` Node built-ins, relative files, or packages listed in the root `package.json`.
+- Do not write files into `Workbooks/`, `Cohorts/` or `gallery/`. Build file paths from `__dirname`, not the current directory.

@@ -1,15 +1,14 @@
 const assert = require('chai').assert;
-const fs = require('fs');
-const path = require('path');
+const { readWorkbook } = require('../../test/helpers/workbook');
 
 describe('Validating SDK Stats filters...', () => {
-    const workbookPath = path.join('Workbooks', 'SDKStats', 'Success Count', 'SDKStats.workbook');
+    const workbookPath = ['SDKStats', 'Success Count', 'SDKStats.workbook'];
     const versionFilter = "| where isempty('{SdkVersion}') or '{SdkVersion}' == 'All' or sdkVersion == '{SdkVersion}'";
 
     ['Successful', 'Failed'].forEach(outcome => {
         [['request_data', 'requests'], ['dependency_data', 'dependencies']].forEach(([variable, table]) => {
             it(`${outcome} ${table} filter by sdkVersion with empty/All bypasses`, () => {
-                const workbook = JSON.parse(fs.readFileSync(workbookPath, 'utf8'));
+                const workbook = readWorkbook(...workbookPath);
                 const chart = workbook.items.find(item => item.name === `${outcome} Telemetry Chart`);
                 assert.exists(chart, `${outcome} Telemetry Chart must exist`);
                 assert.include(chart.content.query,
@@ -18,7 +17,7 @@ describe('Validating SDK Stats filters...', () => {
         });
 
         it(`${outcome} dropped telemetry uses case-insensitive equality without defaulting missing values`, () => {
-            const workbook = JSON.parse(fs.readFileSync(workbookPath, 'utf8'));
+            const workbook = readWorkbook(...workbookPath);
             const chart = workbook.items.find(item => item.name === `${outcome} Telemetry Chart`);
             assert.exists(chart, `${outcome} Telemetry Chart must exist`);
             assert.include(chart.content.query, [
