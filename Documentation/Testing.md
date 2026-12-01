@@ -63,15 +63,25 @@ If after trying these steps you can't deploy your gallery or templates, [file an
 
 ## Workbook-specific automated tests
 
-Template owners can add automated tests that run in the PR build **only when their workbook folder is changed**.
+You can add automated tests for your workbook. The PR build runs them **only when a file in your top-level workbook folder changes**. If a test fails, the PR build fails.
 
-1. Create a `*.test.js` file anywhere inside your workbook folder, for example `Workbooks/SDKStats/SDKStats.test.js`. It uses mocha and chai (already installed). See that file for an example. `test/helpers/workbook.js` has helpers to load a workbook.
-2. If the PR changes any file in `Workbooks/<YourFolder>/`, the `workbook-tests` check runs every `*.test.js` in that folder. If a test fails, the PR build fails. PRs that do not touch your folder never run your tests.
-3. Run your tests locally with `npx mocha "Workbooks/<YourFolder>/**/*.test.js"`.
+### How to add a test
+1. Create a `*.test.js` file in your workbook folder, for example `Workbooks/SDKStats/SDKStats.test.js`.
+2. Use `mocha` and `chai`. Load your workbook with `readWorkbook` from `test/helpers/workbook.js`, or build paths from `__dirname`.
+3. Run it locally: `npx mocha "Workbooks/<YourFolder>/**/*.test.js"`.
 
-Rules, so the template packaging scripts (`scripts/generateTemplates.js`) keep working. The `test/workbookTestGuards.js` checks enforce them on every PR:
+### Rules
+These rules keep `scripts/generateTemplates.js` working. The checks in `test/workbookTestGuards.js` run on every PR and fail the build if you break a rule.
 
-- Tests must be `.js` files inside `Workbooks/<YourFolder>/`. Do not put tests under `Cohorts/` or `gallery/`.
-- Do not add test data files that end in `.workbook`, `.cohort`, `.armtemplate` or `.json` inside folders named `test`, `tests`, `fixture`, `fixtures` or `__fixtures__`. The scripts treat them as real templates. Keep test data inside the test file or use another extension.
-- Only `require` Node built-ins, relative files, or packages listed in the root `package.json`.
-- Do not write files into `Workbooks/`, `Cohorts/` or `gallery/`. Build file paths from `__dirname`, not the current directory.
+- Test files go in `Workbooks/<YourFolder>/`. Not in `Cohorts/` or `gallery/`.
+- Name test files `*.test.js`.
+- Do not add test data ending in `.workbook`, `.cohort`, `.armtemplate` or `.json` in folders named `test`, `tests`, `fixture`, `fixtures` or `__fixtures__`. The scripts read them as real templates. Keep test data inside the test file.
+- Only `require` Node built-ins, relative files, or packages in the root `package.json`.
+- Do not write files into `Workbooks/`, `Cohorts/` or `gallery/`.
+- Do not use `.only`. It fails the build.
+
+### What runs when
+| Change | What runs |
+|---|---|
+| Any PR | Global tests in `test/` (`npm test`) |
+| PR touching `Workbooks/<YourFolder>/` | Your `*.test.js` files, in addition |
