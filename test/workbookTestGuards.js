@@ -38,13 +38,13 @@ describe('Workbook-specific test guards (protect scripts/generateTemplates.js)..
         assert.deepEqual(bad, [], `Tests must be inside a Workbooks/<Name> folder, not in Cohorts or gallery: ${bad}`);
     });
 
-    it('no test-named or fixture-folder files that generateTemplates.js would treat as templates', () => {
+    it('no test data (.json or template files) that the generator, analyze or summarize scripts would treat as templates', () => {
         const bad = templateFiles.map(rel).filter(file => {
             const parts = file.split('/');
             const name = parts[parts.length - 1].toLowerCase();
-            const isTemplateLike = TemplateExtensions.some(ext => name.endsWith(ext)) || (parts[0] === 'gallery' && name.endsWith('.json'));
+            const isTemplateLike = TemplateExtensions.some(ext => name.endsWith(ext)) || name.endsWith('.json');
             const testNamed = /\.test\.(workbook|cohort|armtemplate|json)$/.test(name);
-            const inFixtureFolder = parts.slice(2, -1).some(p => FixtureFolderNames.includes(p.toLowerCase()));
+            const inFixtureFolder = parts.slice(1, -1).some(p => FixtureFolderNames.includes(p.toLowerCase()));
             return (isTemplateLike && inFixtureFolder) || testNamed;
         });
         assert.deepEqual(bad, [], `Test data must not use template extensions (.workbook, .cohort, .armtemplate, gallery .json): ${bad}`);

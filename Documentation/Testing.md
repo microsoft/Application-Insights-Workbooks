@@ -72,6 +72,6 @@ Template owners can add automated tests that run in the PR build **only when the
 Rules, so the template packaging scripts (`scripts/generateTemplates.js`) keep working. The `test/workbookTestGuards.js` checks enforce them on every PR:
 
 - Tests must be `.js` files inside `Workbooks/<YourFolder>/`. Do not put tests under `Cohorts/` or `gallery/`.
-- Do not add test data files that end in `.workbook`, `.cohort` or `.armtemplate`, or that are `.json` under `gallery/`. The scripts treat them as real templates. Keep test data inside the test file or use another extension.
+- Do not add test data files that end in `.workbook`, `.cohort`, `.armtemplate` or `.json` inside folders named `test`, `tests`, `fixture`, `fixtures` or `__fixtures__`. The scripts treat them as real templates. Keep test data inside the test file or use another extension.
 - Only `require` Node built-ins, relative files, or packages listed in the root `package.json`.
 - Do not write files into `Workbooks/`, `Cohorts/` or `gallery/`. Build file paths from `__dirname`, not the current directory.
