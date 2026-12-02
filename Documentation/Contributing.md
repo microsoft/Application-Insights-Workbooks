@@ -180,7 +180,7 @@ There is a special case gallery for templates that can be associated with all Az
 
 You can add automated tests (mocha and chai) for your workbook. They run in the PR build **only when your workbook folder is changed**.
 
-1. Put a `*.test.js` file in your workbook folder, for example `Workbooks/SDKStats/SDKStats.test.js`. Use it as an example.
+1. Put a `*.test.js` file in your workbook folder, for example `Workbooks/SDKStats/SDKStats.test.js`. Use it as an example. **Do not put workbook tests in the root `/test` folder.** Tests there run on every PR, for every workbook.
 2. Load your workbook with `require('../../test/helpers/workbook')` (adjust the path for your folder depth), or build the path from `__dirname`.
 3. Run it locally: `npm install`, then `npx mocha "Workbooks/<YourFolder>/**/*.test.js"`.
 4. If your tests fail, the PR build fails. See [Testing](./Testing.md#workbook-specific-automated-tests) for the rules.

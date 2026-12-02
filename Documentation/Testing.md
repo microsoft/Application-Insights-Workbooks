@@ -66,14 +66,14 @@ If after trying these steps you can't deploy your gallery or templates, [file an
 You can add automated tests for your workbook. The PR build runs them **only when a file in your top-level workbook folder changes**. If a test fails, the PR build fails.
 
 ### How to add a test
-1. Create a `*.test.js` file in your workbook folder, for example `Workbooks/SDKStats/SDKStats.test.js`.
+1. Create a `*.test.js` file in your workbook folder, for example `Workbooks/SDKStats/SDKStats.test.js`. Do not use the root `/test` folder.
 2. Use `mocha` and `chai`. Load your workbook with `readWorkbook` from `test/helpers/workbook.js`, or build paths from `__dirname`.
 3. Run it locally: `npx mocha --forbid-only "Workbooks/<YourFolder>/**/*.test.js"`.
 
 ### Rules
 These rules keep `scripts/generateTemplates.js` working. The checks in `test/workbookTestGuards.js` run on every PR. They fail the build for the location, naming, test data and `require` rules. You must follow the other rules yourself.
 
-- Test files go in `Workbooks/<YourFolder>/`. Not in `Cohorts/` or `gallery/`.
+- Test files go in `Workbooks/<YourFolder>/`. **Do not put workbook tests in the root `/test` folder.** Tests there run on every PR, for every workbook. Do not put tests in `Cohorts/` or `gallery/` either.
 - Name test files `*.test.js`.
 - Do not add test data ending in `.workbook`, `.cohort`, `.armtemplate` or `.json` in folders named `test`, `tests`, `fixture`, `fixtures` or `__fixtures__`. The scripts read them as real templates. Keep test data inside the test file.
 - Only `require` Node built-ins, relative files, or packages in the root `package.json`.
