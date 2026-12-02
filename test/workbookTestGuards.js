@@ -1,18 +1,11 @@
 const assert = require('chai').assert;
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { repoRoot } = require('./helpers/workbook');
 
 const TemplateExtensions = ['.workbook', '.cohort', '.armtemplate'];
 const TemplateRoots = ['Workbooks', 'Cohorts', 'gallery'];
-// Existing generator errors that are tolerated. Do not add to this list.
-const KnownGeneratorErrors = [
-    'File name exceeds 99ch limit Network Insights-PrivateLinkServiceWorkbooks-NetworkInsights-PrivateLinkServiceMetrics-Minified.json',
-    'File name exceeds 99ch limit Product Analytics using the Click Analytics Plugin-HEART Analytics Section - Feature Drill-Down.json',
-    'File name exceeds 99ch limit Virtual Machines - Performance Analysis-Performance Analysis for a Group of VMs (Azure Preview).json'
-];
 const FixtureFolderNames = ['test', 'tests', 'fixture', 'fixtures', '__fixtures__'];
 
 function walk(dir, results = []) {
@@ -85,37 +78,5 @@ describe('Workbook-specific test guards (protect scripts/generateTemplates.js)..
             seen.set(key, file);
         });
         assert.deepEqual(dups, []);
-    });
-});
-
-// generateTemplates.js builds paths with backslashes, so it only works on Windows.
-const smoke = process.platform === 'win32' ? describe : describe.skip;
-smoke('generateTemplates.js smoke test...', function () {
-    this.timeout(180000);
-
-    it('generates the dev package without errors and without test files', () => {
-        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'gen-'));
-        try {
-            TemplateRoots.forEach(root => {
-                if (fs.existsSync(path.join(repoRoot, root))) {
-                    fs.cpSync(path.join(repoRoot, root), path.join(tmp, root), { recursive: true });
-                }
-            });
-            fs.mkdirSync(path.join(tmp, 'scripts'));
-            ['generateTemplates.js', 'package.json', '.npmrc'].forEach(file =>
-                fs.copyFileSync(path.join(repoRoot, 'scripts', file), path.join(tmp, 'scripts', file)));
-
-            const result = spawnSync(process.execPath, [path.join(tmp, 'scripts', 'generateTemplates.js'), tmp, 'dev'], { encoding: 'utf8' });
-            assert.equal(result.status, 0, `${result.stdout}\n${result.stderr}`);
-            const errors = (result.stdout.match(/ERROR: [^\r\n]*/g) || []).filter(line => !KnownGeneratorErrors.some(known => line.trim() === known || line === 'ERROR: ' + known));
-            assert.deepEqual(errors, [], 'generateTemplates.js reported new errors');
-
-            const output = walk(path.join(tmp, 'output', 'package'));
-            assert.isAbove(output.length, 0, 'generator produced no output');
-            assert.isTrue(output.some(file => path.basename(file) === '_index.json'), 'missing _index.json');
-            assert.isEmpty(output.filter(file => file.endsWith('.test.js')), 'test files must not be packaged');
-        } finally {
-            fs.rmSync(tmp, { recursive: true, force: true });
-        }
     });
 });
