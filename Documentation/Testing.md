@@ -71,7 +71,7 @@ You can add automated tests for your workbook. The PR build runs them **only whe
 3. Run it locally: `npx mocha --forbid-only "Workbooks/<YourFolder>/**/*.test.js"`.
 
 ### Rules
-These rules keep `scripts/generateTemplates.js` working. The checks in `test/workbookTestGuards.js` run on every PR. They fail the build for the location, naming, test data and `require` rules. You must follow the other rules yourself.
+These rules keep `scripts/generateTemplates.js` working. The checks in `test/workbookTestGuards.js` run on every PR. They fail the build for the location, test data and `require` rules. You must follow the other rules yourself. This includes the file name: a file that does not end in `.test.js` is never run.
 
 - Test files go in `Workbooks/<YourFolder>/`. **Do not put workbook tests in the root `/test` folder.** Tests there run on every PR, for every workbook. Do not put tests in `Cohorts/` or `gallery/` either.
 - Name test files `*.test.js`.

@@ -1,5 +1,5 @@
 // Not run by `npm test` (CI only runs ./test). Run it from the repository root:
-// npx mocha "Workbooks/Windows Virtual Desktop/AtScale/Connection MTTF/connectionMttfFiltersTest.js"
+// npx mocha "Workbooks/Windows Virtual Desktop/AtScale/Connection MTTF/connectionMttfFilters.test.js"
 const assert = require('chai').assert;
 const fs = require('fs');
 const path = require('path');
