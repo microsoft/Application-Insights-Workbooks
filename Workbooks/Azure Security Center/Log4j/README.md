@@ -137,9 +137,8 @@ The shared dashboard has:
   it does not identify runner hosts. The check excludes AKS node resource groups
   and does not enumerate all VMSS, native AWS/GCP machines, never-onboarded
   assets, or containers.
-- Optional detailed capabilities and runtime investigation under **Guidance /
-  runtime investigation**. No log query runs until that is enabled and a
-  workspace is selected.
+- **Guidance / runtime investigation** is on by default. Detailed alert queries
+  run only after a workspace is selected.
 
 Detected versions prefer the assessment's top-level value, then the preferred
 scanner entry (`mdvm`, or the first available scanner). Arrays are displayed as
@@ -280,9 +279,9 @@ experience. Do not enable active device-discovery probes without authorization.
    access. Exercise every environment tab and workload filter; reconcile native
    AWS/GCP Arc provenance, unknown types, and connector rows without findings
    against Organization overview.
-6. If needed, enable **Guidance / runtime investigation**, select a workspace
-   with actual `SecurityAlert` ingestion, and validate the time range against
-   native logs.
+6. **Guidance / runtime investigation** is on by default. Select a workspace
+   with actual `SecurityAlert` ingestion, then validate the time range against
+   native logs before relying on alert results.
 7. For live browser review, use an isolated Playwright context and explicitly
    confirm the intended tenant/account before reading subscriptions or importing
    a draft. Complete sign-in/MFA directly in the browser, never in tool arguments
