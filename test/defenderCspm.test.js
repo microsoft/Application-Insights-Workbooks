@@ -108,6 +108,45 @@ describe('Defender CSPM investigation regressions', () => {
         assert.include(find('findings_completeness').content.query, 'Grid search does not search omitted records');
     });
 
+    it('drills into one finding group without a row-limit selector or stale cross-group details', () => {
+        const parameters = find('findings_search').content.parameters;
+        assert.notInclude(parameters.map(parameter => parameter.name), 'FindingLimit');
+        const group = find('finding_groups').content;
+        assert.equal(group.exportFieldName, 'FindingGroup');
+        assert.equal(group.exportParameterName, 'SelectedFindingGroup');
+        assert.equal(group.exportDefaultValue, '');
+        assert.include(group.query, 'Recommendations = countif');
+        assert.include(group.query, 'DetailedFindings = countif');
+        assert.include(group.query, '| take 1000');
+        assert.include(find('finding_group_completeness').content.query, 'Count > 1000');
+        assert.deepEqual(find('finding_group_selection_prompt').conditionalVisibility, {
+            parameterName: 'SelectedFindingGroup', comparison: 'isEqualTo', value: ''
+        });
+        for (const name of ['findings_completeness', 'all_recommendations', 'detailed_findings',
+            'selected_recommendation_context', 'selected_finding_context']) {
+            const content = find(name).content;
+            assert.include(content.query, '== "{SelectedFindingGroup:escape}"', name);
+            assert.deepEqual(content.crossComponentResources, ['{subscriptions}']);
+        }
+        for (const name of ['all_recommendations', 'detailed_findings']) {
+            const item = find(name);
+            assert.include(item.content.query, '| take 100');
+            assert.equal(item.content.gridSettings.rowLimit, 100);
+            assert.deepEqual(item.conditionalVisibility, {
+                parameterName: 'SelectedFindingGroup', comparison: 'isNotEqualTo', value: ''
+            });
+        }
+        assert.include(find('findings_completeness').content.query, 'DisplayLimit = 100');
+    });
+
+    it('makes the single-instance attack-path drilldown explicit', () => {
+        const instance = find('query - 30').content;
+        assert.include(instance.title, 'select one');
+        assert.equal(instance.exportFieldName, 'apId');
+        assert.equal(instance.exportParameterName, 'apId');
+        assert.notProperty(instance, 'exportParameters');
+    });
+
     it('retains the raw extension and optional diagnostic fields without inferring operation success', () => {
         const content = find('extension_inventory').content;
         assert.include(content.query, 'RawExtension = tostring(extension), PricingId = id');
