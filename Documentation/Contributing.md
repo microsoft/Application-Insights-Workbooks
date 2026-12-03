@@ -11,6 +11,7 @@ Root
        |- Category A
              |- Template A
                     |- TemplateA.workbook
+                    |- TemplateA.test.js (optional)
                     |- icon.svg
              |- Template B
                     |- TemplateB.workbook
@@ -57,7 +58,7 @@ so in the above example, there would be template ids of `Commmunity-workbooks/An
 
 Avoid using special characters (like `/\&?`) in your folder names. 
 
-Each template folder should contain a single **.workbook file**. You can create a template file from Workbooks in the Azure portal. See the ["How to create a .workbook file"](#how-to-create-a-workbook-file) section for more details.  Ideally, the filename of the template is the same as its folder name, to make items easier to find by name. Any other files are ignored.
+Each template folder should contain a single **.workbook file**. You can create a template file from Workbooks in the Azure portal. See the ["How to create a .workbook file"](#how-to-create-a-workbook-file) section for more details.  Ideally, the filename of the template is the same as its folder name, to make items easier to find by name. Other files, such as icons and `*.test.js` test files, are ignored by the template build. See [Add tests for your workbook](#add-tests-for-your-workbook).
 
 ## How to create a .workbook file
 There are three ways of creating a template. 
@@ -169,25 +170,30 @@ There is a special case gallery for templates that can be associated with all Az
 
 # How to make changes (add, modify templates)
 
-1. Clone the repo, if you haven't already. If you have already, `git checkout master` and `git pull` to make sure you are up to date
-2. Create a new branch `git checkout -b nameOfNewBranch`
-3. Create a folder in the `Workbooks` folder, or find an existing category folder if you are making a new category
-4. Within that folder, create a new folder for your new workbook.  Put your .workbook file there.
-    * the "id" for your workbook will be the folder path itself, like `Workbooks\My New Category\My New Workbook\my workbook.workbook` would have an id of `My New Category\My New Workbook`
-5. Add your template to a gallery by adding an entry for your category and template in the gallery file under the `\gallery` folder
-6. Add your new files to the branch with the appropriate `git add` command
-7. Commit your changes to your branch with git commit, with a useful message, like `git commit -m "Adding my new workbook to my new category"`
-8. Push your branch to the github repo via git push: `git push -u origin nameOfNewBranch`
+1. Create a folder in the `Workbooks` folder, or find an existing category folder if you are making a new category.
+2. Within that folder, create a new folder for your new workbook. Put your .workbook file there.
+    * The "id" for your workbook is the folder path itself. For example, `Workbooks\My New Category\My New Workbook\my workbook.workbook` has an id of `My New Category\My New Workbook`.
+3. Add your template to a gallery by adding an entry for your category and template in the gallery file under the `\gallery` folder.
+4. Optional: add tests for your workbook. See [Add tests for your workbook](#add-tests-for-your-workbook).
+
+# Add tests for your workbook
+
+You can add automated tests (mocha and chai) for your workbook. They run in the PR build **only when a file in your top-level workbook folder changes** (the first folder under `Workbooks/`).
+
+1. Put a `*.test.js` file in your workbook folder, for example `Workbooks/SDKStats/SDKStats.test.js`. Use it as an example. **Do not put workbook tests in the root `/test` folder.** Tests there run on every PR, for every workbook.
+2. Load your workbook with `require('../../test/helpers/workbook')` (adjust the path for your folder depth), or build the path from `__dirname`.
+3. Run it locally: `npm install`, then `npx mocha "Workbooks/<YourFolder>/**/*.test.js"`.
+4. If your tests fail, the PR build fails. See [Testing](./Testing.md#workbook-specific-automated-tests) for the rules.
 
 # How to test your changes
 See [Testing](./Testing.md) on how to test your changes.
 # How to publish your changes
 
-1. After you are done, push your branch to the github repo via git push: `git push -u origin nameOfNewBranch`
+1. Push your branch to GitHub.
 2. Ensure that if you are adding a new template, it has a corresponding entry in the gallery files.
 3. If you are adding a new template and/or gallery file, and you would like to take ownership of the files, add an entry for your team in `CODEOWNERS`. CODEOWNERS entries should be teams, not individuals.
 4. In Github, create a pull request for your new branch to master. Again, use useful text for the name of your PR and in the PR, describe what you are changing, what your workbook does, add a screenshot if possible.
-5. A validation build will take place to make sure your workbook is valid json, doesn't have hardcoded resource ids, etc.
+5. A validation build runs. It checks that your workbook is valid json, has no hardcoded resource ids, and more. It also runs your workbook tests if you changed your workbook folder.
 6. If your build passes, and someone else with write access to the repo approves your PR, complete your PR
 7. Upon the next [deployment](Deployment.md), your template will appear in the portal
 
