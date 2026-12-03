@@ -153,7 +153,7 @@
     {
       "type": 1,
       "content": {
-        "json": "### Azure\nInvestigate native Azure machine, registry/image, Kubernetes, application, and serverless findings together. Use the workload filter to narrow the shared tables. Azure-hosted connector resources do not make AWS/GCP or code findings Azure findings. Organization overview contains Azure subscription plan evidence; it does not automatically establish effective per-resource or external-cloud coverage."
+        "json": "### Azure\nInvestigate native Azure machine, registry/image, Kubernetes, application, and serverless findings together. Use the workload filter to narrow the shared findings and posture tables. Connector inventory is intentionally omitted here: this view evaluates the selected Azure subscriptions directly, while the separate connector table is for external-cloud and DevOps connections. The Azure-environment connector preview in the Defender portal is a separate workflow and is not reported by that inventory. An empty external-connector list is not an Azure onboarding or coverage verdict. Organization overview contains Azure subscription plan evidence; it does not automatically establish effective per-resource coverage.\n\n[Connect Azure environments in the Defender portal](https://learn.microsoft.com/azure/defender-for-cloud/defender-portal/connect-azure-environments-defender-portal)"
       },
       "conditionalVisibility": {
         "parameterName": "Environment",
@@ -362,6 +362,11 @@
         "json": "**Connector inventory:** Reported offerings describe connector configuration, not verified health, complete scope, or completed scans. Select **View** for full scope IDs and offering details. Connectors can appear without Log4j findings.",
         "style": "info"
       },
+      "conditionalVisibility": {
+        "parameterName": "Environment",
+        "comparison": "isNotEqualTo",
+        "value": "Azure"
+      },
       "name": "ConnectorInventoryGuidance"
     },
     {
@@ -371,7 +376,7 @@
         "query": "resources\n| where subscriptionId in~ ({Subscription:subid})\n| where type =~ 'microsoft.security/securityconnectors'\n| extend ConnectedPlatform = tostring(properties.environmentName), EnvironmentType = tostring(properties.environmentData.environmentType)\n| extend Environment = case(ConnectedPlatform in~ ('Github', 'AzureDevOps', 'GitLab', 'DockerHub', 'JFrog'), 'DevOps', ConnectedPlatform =~ 'AWS', 'AWS', ConnectedPlatform =~ 'GCP', 'GCP', ConnectedPlatform =~ 'Azure', 'Azure', 'Other')\n| where '{Environment}' == 'All' or Environment == '{Environment}'\n| extend Platform = case(ConnectedPlatform =~ 'AzureDevOps', 'Azure DevOps', ConnectedPlatform =~ 'Github', 'GitHub', ConnectedPlatform =~ 'GitLab', 'GitLab', ConnectedPlatform =~ 'DockerHub', 'Docker Hub', ConnectedPlatform =~ 'JFrog', 'JFrog', isempty(ConnectedPlatform), 'Not reported', ConnectedPlatform)\n| extend ScopeType = case(EnvironmentType =~ 'AwsAccount', 'AWS account', EnvironmentType =~ 'GcpProject', 'GCP project', EnvironmentType =~ 'AzureDevOpsScope', 'Azure DevOps scope', EnvironmentType =~ 'GithubScope', 'GitHub scope', EnvironmentType =~ 'GitlabScope', 'GitLab scope', EnvironmentType =~ 'DockerHubOrganization', 'Docker Hub organization', EnvironmentType =~ 'JFrogArtifactory', 'JFrog Artifactory', isempty(EnvironmentType), 'Not reported', EnvironmentType)\n| project Environment, Platform, Connector = name, ScopeType, ScopeId = tostring(properties.hierarchyIdentifier), ConnectorId = id, AnchorSubscription = subscriptionId, ResourceGroup = resourceGroup, RawOfferings = properties.offerings\n| extend OfferingsToExpand = iff(coalesce(array_length(RawOfferings), 0) > 0, RawOfferings, dynamic([null]))\n| mv-expand Offering = OfferingsToExpand limit 2000\n| extend OfferingType = tostring(Offering.offeringType)\n| extend OfferingLabel = case(isempty(OfferingType), 'Not reported', OfferingType startswith 'CspmMonitor', 'CSPM monitor', OfferingType startswith 'DefenderCspm', 'Defender CSPM', OfferingType startswith 'DefenderForContainers', 'Defender for Containers', OfferingType startswith 'DefenderForDevOps', 'Defender for DevOps', OfferingType startswith 'DefenderForServers', 'Defender for Servers', OfferingType startswith 'DefenderForDatabases', 'Defender for Databases', OfferingType startswith 'InformationProtection', 'Information Protection', OfferingType)\n| summarize OfferingLabels = make_set(OfferingLabel), RawOfferings = take_any(RawOfferings) by Environment, Platform, Connector, ScopeType, ScopeId, ConnectorId, AnchorSubscription, ResourceGroup\n| extend ConnectorDetails = pack('Scope ID', iff(isempty(ScopeId), 'Not reported', ScopeId), 'Connector resource ID', ConnectorId, 'Anchor subscription', AnchorSubscription, 'Resource group', ResourceGroup, 'Offerings', RawOfferings)\n| project Platform, Connector, Scope = ScopeType, ['Scope ID'] = iff(isempty(ScopeId), 'Not reported', ScopeId), ['Reported offerings'] = strcat_array(array_sort_asc(OfferingLabels), ', '), Details = 'View', ConnectorDetails, ConnectorId\n| order by Platform asc, Connector asc, ConnectorId asc",
         "size": 0,
         "title": "Discovered connectors and reported offerings",
-        "noDataMessage": "No matching connector records returned. Verify scope, permissions, and onboarding. Native Azure/Arc need not have an external connector; absence of connector rows is not a clean vulnerability result.",
+        "noDataMessage": "No Microsoft.Security/securityConnectors records returned for this view. Verify selected scope and permissions. This query is primarily for external-cloud and DevOps connectors; it is not a status check for Azure subscription onboarding or vulnerability coverage. Missing connector rows are not a clean vulnerability result.",
         "showExportToExcel": true,
         "showAnalytics": true,
         "queryType": 1,
@@ -426,6 +431,11 @@
             }
           ]
         }
+      },
+      "conditionalVisibility": {
+        "parameterName": "Environment",
+        "comparison": "isNotEqualTo",
+        "value": "Azure"
       },
       "name": "ConnectorInventory"
     },

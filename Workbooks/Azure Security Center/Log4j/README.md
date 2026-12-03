@@ -108,7 +108,7 @@ Suspected compromise requires investigation in addition to patching.
 | Tab | Purpose |
 | --- | --- |
 | **Organization overview** (default) | Combine visible environments, unified Log4j findings, wider posture evidence, discovered connectors, Azure subscription plan evidence, and Azure/Arc inventory gaps. |
-| **Azure** | Native Azure machine, container/Kubernetes, application, and serverless findings, narrowed with the workload filter if needed. |
+| **Azure** | Native Azure machine, container/Kubernetes, application, and serverless findings. The external-connector inventory is intentionally not shown as Azure coverage; the Azure environment connector preview in the Defender portal is separate. |
 | **AWS** | AWS findings and account-connector context, including Arc machines with reported AWS provenance in findings; an AWS connector is not an EC2 inventory. |
 | **GCP** | GCP findings and connector context, including Arc machines with reported GCP provenance in findings. |
 | **Hybrid / Arc** | Other Arc/hybrid findings; not a claim that every resource is on-premises. |
@@ -130,7 +130,11 @@ The shared dashboard has:
 - Connector inventory independent of finding volume, with readable platform,
   scope, and reported-offering summaries. Select **View** in the Details column
   for full scope IDs, resource identifiers, and the original offering configuration.
-  Discovery does not claim connector health, complete scope, or completed scans.
+  It is hidden on the Azure tab because this connector-resource query is not an
+  Azure subscription onboarding or vulnerability-coverage check. The Azure
+  environment connector preview in the Defender portal is a separate workflow
+  and is not reported by this inventory. Discovery does not claim connector
+  health, complete scope, or completed scans.
 - Organization-level Azure subscription plan evidence that starts from visible
   subscriptions and left-joins reported pricing. Missing records stay **Unknown**;
   only explicitly reported Free/Standard is labeled Foundational/paid.
@@ -298,8 +302,9 @@ experience. Do not enable active device-discovery probes without authorization.
    AWS/GCP Arc provenance, unknown types, and connector rows without findings
    against Organization overview. For AWS, compare a known EC2 instance and its
    native Defender results separately from the Azure VM/Arc subset. If the
-   imported workbook still shows raw `Offerings` or the Arc panel in AWS, update
-   it from this template before evaluating the new layout.
+   imported workbook still shows raw `Offerings`, the old connector title, an
+   empty external-connector panel in Azure, or the Arc panel in AWS, update it
+   from this template before evaluating the new layout.
 6. **Guidance / runtime investigation** is on by default. Select a workspace
    with actual `SecurityAlert` ingestion, then validate the time range against
    native logs before relying on alert results.
@@ -354,6 +359,7 @@ availability for the specific environment.
 - [Azure Firewall Premium IDPS][firewall]
 - [SecurityAlert schema][security-alert]
 - [Security connector platforms, scope, and offerings][connector-schema]
+- [Azure environment connector preview in the Defender portal][azure-portal-connector]
 - [Arc cloud metadata and machine properties][arc-schema]
 - [AWS account onboarding and Arc prerequisites][aws-onboarding]
 - [Defender software-inventory ARG schema][software-inventory]
@@ -380,6 +386,7 @@ availability for the specific environment.
 [firewall]: https://learn.microsoft.com/azure/firewall/premium-features#idps
 [security-alert]: https://learn.microsoft.com/azure/azure-monitor/reference/tables/securityalert
 [connector-schema]: https://learn.microsoft.com/azure/templates/microsoft.security/securityconnectors
+[azure-portal-connector]: https://learn.microsoft.com/azure/defender-for-cloud/defender-portal/connect-azure-environments-defender-portal
 [arc-schema]: https://learn.microsoft.com/rest/api/hybridcompute/machines/get
 [aws-onboarding]: https://learn.microsoft.com/azure/defender-for-cloud/quickstart-onboard-aws
 [software-inventory]: https://learn.microsoft.com/azure/defender-for-cloud/software-inventory
