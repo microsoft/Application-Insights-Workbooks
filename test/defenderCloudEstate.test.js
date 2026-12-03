@@ -1,6 +1,7 @@
 const assert = require('chai').assert;
 const fs = require('fs');
 const path = require('path');
+const Validator = require('jsonschema').Validator;
 
 describe('Defender for Cloud Estate', () => {
     const workbook = JSON.parse(fs.readFileSync(path.join(
@@ -20,6 +21,12 @@ describe('Defender for Cloud Estate', () => {
         return entry.item;
     };
 
+    it('conforms to the workbook schema after source integration', () => {
+        const schema = JSON.parse(fs.readFileSync(path.join('schema', 'workbook.json'), 'utf8'));
+        const errors = new Validator().validate(workbook, schema).errors;
+        assert.deepEqual(errors.map(error => error.stack), []);
+    });
+
     it('uses a shared subscription scope and preserves the source selection controls', () => {
         const parameters = entries.filter(({ item }) => item.type === 9)
             .flatMap(({ item }) => item.content.parameters);
@@ -36,22 +43,107 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(workbook.fallbackResourceIds, ['Azure Monitor']);
     });
 
-    it('separates the six investigations and loads the large source dashboards on demand', () => {
+    it('separates SOC, governance and cost workspaces with task-level navigation', () => {
+        assert.deepEqual(find('estate_workspaces').content.links.map(link => link.subTarget),
+            ['soc', 'governance', 'cost']);
         const links = find('estate_sections').content.links;
         assert.deepEqual(links.map(link => link.subTarget),
-            ['posture', 'coverage', 'attackpath', 'assessment', 'findings', 'compliance']);
+            ['posture', 'alerts', 'attackpath', 'findings', 'assessment']);
         for (const [name, tab] of [
-            ['estate_posture', 'posture'], ['estate_coverage', 'coverage'],
+            ['estate_posture', 'posture'], ['estate_alerts', 'alerts'],
             ['estate_attack_paths', 'attackpath'], ['estate_remediation', 'assessment'],
-            ['estate_findings', 'findings'], ['estate_compliance', 'compliance']
+            ['estate_findings', 'findings']
         ]) {
             assert.deepEqual(find(name).conditionalVisibility,
                 { parameterName: 'EstateSection', comparison: 'isEqualTo', value: tab });
         }
-        assert.equal(find('estate_coverage').content.loadType, 'explicit');
-        assert.equal(find('estate_compliance').content.loadType, 'explicit');
-        assert.equal(find('estate_cspm_diagnostics').content.loadType, 'explicit');
+        for (const name of ['estate_coverage', 'estate_compliance', 'estate_cspm_diagnostics',
+            'estate_devops_evidence', 'estate_cost_workspace']) {
+            assert.equal(find(name).content.loadType, 'explicit', name);
+        }
+        assert.deepEqual(find('estate_attack_views').content.links.map(link => link.subTarget),
+            ['hunt', 'resources', 'graph']);
+        assert.deepEqual(find('estate_cost_sections').content.links.map(link => link.subTarget),
+            ['summary', 'breakdown', 'serverless', 'api', 'pricing']);
         assert.isFalse(entries.some(({ item }) => item.conditionalVisibility?.parameterName === 'tab'));
+    });
+
+    it('counts accessible and selected subscription scopes separately and offers a scope reset', () => {
+        assert.deepEqual(find('estate_accessible_subscriptions').content.crossComponentResources, ['value::tenant']);
+        assert.deepEqual(find('estate_selected_subscriptions').content.crossComponentResources, ['{subscriptions}']);
+        assert.equal(find('estate_reset_scope').content.links[0].cellValue, 'subscriptions');
+        assert.equal(find('estate_reset_scope').content.links[0].subTarget, 'value::all');
+        assert.include(find('estate_scope_guide').content.json, 'Local searches and selections apply only inside that task');
+    });
+
+    it('limits provider coverage details to the selected supported workload', () => {
+        for (const [provider, detail] of [
+            ['Azure', 'queryAzureDetailedCSPM'], ['AWS', 'queryAwsDetailedCSPM'], ['GCP', 'queryGcpDetailedCSPM']
+        ]) {
+            const picker = find(`estate_${provider}_coverage_workload`).content.parameters[0];
+            assert.equal(picker.value, 'Overview');
+            const entry = entries.find(({ item }) => item.name === detail);
+            assert.isTrue(entry.ancestors.some(parent =>
+                parent.conditionalVisibility?.parameterName === `Estate${provider}Workload` &&
+                parent.conditionalVisibility?.value === 'CSPM'), detail);
+            if (provider !== 'Azure') assert.notInclude(JSON.parse(picker.jsonData).map(p => p.value), 'Storage');
+        }
+    });
+
+    it('makes alerts searchable and preserves exact reported investigation evidence', () => {
+        const alerts = find('estate_alert_inventory').content;
+        assert.include(alerts.query, 'properties.AlertUri');
+        assert.include(alerts.query, 'ReportedUrl startswith "https://"');
+        assert.include(alerts.query, 'AlertName contains "{EstateAlertSearch:escape}"');
+        assert.include(alerts.query, '| take 250');
+        assert.equal(alerts.exportParameterName, 'EstateSelectedAlert');
+        const details = find('estate_alert_details').content.query;
+        assert.include(details, 'id =~ "{EstateSelectedAlert:escape}"');
+        assert.include(details, 'properties.ResourceIdentifiers');
+        assert.include(details, 'properties.RemediationSteps');
+        const resources = find('estate_alert_resources').content;
+        assert.include(resources.query, 'Identifier.AzureResourceId');
+        assert.include(resources.query, 'ResourceId startswith "/subscriptions/"');
+        assert.equal(resources.gridSettings.formatters[0].formatOptions.linkTarget, 'Resource');
+    });
+
+    it('includes Azure scopes and cloud and DevOps connectors without fabricating connector scores', () => {
+        const inventory = find('estate_connector_list').content;
+        assert.include(inventory.query, 'ScopeKind = "Subscription"');
+        assert.include(inventory.query, 'ScopeKind = "Connector"');
+        for (const provider of ['AWS', 'GCP', 'GitHub', 'Azure DevOps', 'GitLab', 'JFrog', 'Docker Hub']) {
+            assert.include(inventory.query, `"${provider}"`);
+        }
+        assert.include(inventory.query, 'Other / not reported');
+        assert.include(inventory.query, '"{EstateConnectorChartProvider:escape}"');
+        assert.equal(find('estate_connector_providers').content.exportParameterName, 'EstateConnectorChartProvider');
+        assert.include(find('estate_connectors_walkthrough').content.json, 'not proof of scanning success');
+    });
+
+    it('isolates cost parameters and binds all cost inventory and metrics to the shared scope', () => {
+        const cost = entries.filter(({ ancestors }) => ancestors.some(a => a.name === 'estate_cost_workspace'));
+        const parameters = cost.filter(({ item }) => item.type === 9).flatMap(({ item }) => item.content.parameters);
+        assert.isAbove(parameters.length, 40);
+        assert.isTrue(parameters.every(p => p.name.startsWith('Cost_')));
+        assert.notMatch(JSON.stringify(cost), /istenantlevel|\{Subscriptions[:}]|value::tenant/);
+        for (const { item } of cost) {
+            if (item.type === 3 && item.content.queryType === 1) {
+                assert.deepEqual(item.content.crossComponentResources, ['{subscriptions}'], item.name);
+            }
+            if (item.type === 9) for (const p of item.content.parameters) {
+                if (p.queryType === 1) assert.deepEqual(p.crossComponentResources, ['{subscriptions}'], p.name);
+            }
+        }
+        const metric = find('Defender for APIs request usage').content;
+        assert.equal(metric.resourceParameter, 'Cost_apiManagementServices');
+        assert.deepEqual(metric.resourceIds, ['{Cost_apiManagementServices}']);
+        assert.include(find('estate_cost_basis').content.json, 'Prices are **not fetched or refreshed automatically**');
+        assert.include(find('estate_cost_warning').content.json, 'Unknown and excluded costs are not zero');
+        assert.include(find('pricing grid').content.query, 'UnpricedContainerPools = countif');
+        assert.include(find('pricing grid sum').content.query, "['Unpriced AKS pools']");
+        assert.include(find('pricing grid with total hidden').content.query, '[pricing grid].UnpricedContainerPools');
+        assert.equal(find('pricing grid with total hidden').content.exportFieldName, 'Subscription');
+        assert.equal(find('pricing grid with total hidden').content.exportParameterName, 'Cost_SelectedSubscription');
     });
 
     it('retains the source investigations and their local selection guards', () => {
@@ -69,14 +161,16 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('keeps Resource Graph joins and array expansions within supported limits', () => {
-        entries.filter(({ item }) => item.type === 3 && item.content.queryType === 1 &&
-            typeof item.content.query === 'string').forEach(({ item }) => {
-            const query = item.content.query;
-            assert.isAtMost((query.match(/\|\s*mv-expand\b/g) || []).length, 3, item.name);
-            assert.isAtMost((query.match(/\|\s*join\b/g) || []).length, 3, item.name);
+        const queries = entries.flatMap(({ item }) => [
+            { name: item.name, ...item.content },
+            ...(item.type === 9 ? item.content.parameters : [])
+        ]).filter(content => content.queryType === 1 && typeof content.query === 'string');
+        queries.forEach(({ name, query }) => {
+            assert.isAtMost((query.match(/\|\s*mv-expand\b/g) || []).length, 3, name);
+            assert.isAtMost((query.match(/\|\s*join\b/g) || []).length, 3, name);
             const rightTables = [...query.matchAll(/\|\s*join\s+(?:kind=\w+\s*)?\(\s*(\w+)/gi)]
                 .map(match => match[1].toLowerCase());
-            assert.equal(rightTables.length, new Set(rightTables).size, item.name);
+            assert.equal(rightTables.length, new Set(rightTables).size, name);
         });
     });
 
