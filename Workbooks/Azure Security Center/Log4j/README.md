@@ -9,8 +9,9 @@ not a change to an already deployed Azure workbook or the published gallery.
 **Use an organization overview and environment tabs, not scanner or licensing
 tabs.** The default view combines whatever findings and coverage evidence are
 visible across the selected subscriptions in the intended signed-in tenant.
-Azure, AWS, GCP, Hybrid/Arc, DevOps, and external/unclassified environments reuse
-the same findings surface. Workload is a filter, not another navigation hierarchy.
+Azure, AWS, GCP, Hybrid/Arc, and DevOps reuse the same findings surface.
+Unclassified environments remain visible in the overview. Workload is a filter,
+not another navigation hierarchy.
 
 Foundational CSPM, paid Defender CSPM, and workload protection are evidence and
 coverage layers. They do not gate which reported findings the workbook displays.
@@ -111,8 +112,10 @@ Suspected compromise requires investigation in addition to patching.
 | **AWS** | AWS findings and connector context, including Arc machines with reported AWS provenance. |
 | **GCP** | GCP findings and connector context, including Arc machines with reported GCP provenance. |
 | **Hybrid / Arc** | Other Arc/hybrid findings and connection/inventory evidence; not a claim that every resource is on-premises. |
-| **DevOps** | GitHub, Azure DevOps, GitLab, and other recognizable code findings; connector discovery remains visible even without a Log4j finding. |
-| **Other / external** | External registry integrations such as Docker Hub/JFrog plus unclassified findings, rather than silently dropping them or assigning Azure provenance. |
+| **DevOps** | GitHub, Azure DevOps, GitLab, Docker Hub, and JFrog findings and connectors, including connectors without a Log4j finding. |
+
+Unclassified findings and connectors remain in the organization overview rather
+than being silently dropped or assigned Azure provenance.
 
 The shared dashboard has:
 
@@ -122,14 +125,18 @@ The shared dashboard has:
   and recommendation IDs. No duplicate agentless/agent-based totals.
 - **Broader posture evidence**, deliberately labeled as not Log4j verdicts. This
   can expose foundational posture data even where Log4j VA is unavailable.
-- Connector inventory independent of finding volume. Discovery does not claim
-  connector health, complete account/repository scope, or completed scans.
+- Connector inventory independent of finding volume, with readable platform,
+  scope, and reported-offering summaries. Select **View** in the Details column
+  for full scope IDs, resource identifiers, and the original offering configuration.
+  Discovery does not claim connector health, complete scope, or completed scans.
 - Organization-level Azure subscription plan evidence that starts from visible
   subscriptions and left-joins reported pricing. Missing records stay **Unknown**;
   only explicitly reported Free/Standard is labeled Foundational/paid.
-- Azure VM/Arc inventory evidence retaining disconnected Arc machines. The
-  check excludes AKS node resource groups and does not enumerate all VMSS,
-  native AWS/GCP machines, never-onboarded assets, or containers.
+- Azure VM/Arc inventory evidence in the overview and applicable cloud/Hybrid
+  views, retaining disconnected Arc machines. It is not shown in DevOps because
+  it does not identify runner hosts. The check excludes AKS node resource groups
+  and does not enumerate all VMSS, native AWS/GCP machines, never-onboarded
+  assets, or containers.
 - Optional detailed capabilities and runtime investigation under **Guidance /
   runtime investigation**. No log query runs until that is enabled and a
   workspace is selected.
@@ -151,22 +158,25 @@ connector's platform metadata for other resources. This avoids separate repeated
 ARG lookups while recognizing AWS/GCP Arc machines and connected code/external
 platforms.
 Recognized native AWS/GCP provenance takes precedence over Arc representation.
-Code-specific source/provider names identify DevOps; missing/new provenance
-remains **Other**, visible in the overview and its own tab. External or unresolved
+Code-specific source/provider names and Docker Hub/JFrog identify DevOps;
+missing/new provenance remains **Other** in the overview. External or unresolved
 connectors are not labeled native Azure merely because a generic Azure source
 or Azure-hosted connector ID is present. Raw connector platform/ID and source
 remain visible for investigation.
 
 The same classifier and environment/workload filters are used by the Log4j
-summary, unified findings, and broader posture evidence. Unknown workload types
+summary, unified findings, and broader posture evidence. Docker Hub/JFrog
+findings retain their resource-type-based workload instead of being labeled as
+code repositories solely because they appear in DevOps. Unknown workload types
 remain visible. Container/image findings can be attached to an image rather than
 the consuming app; retain the raw resource type and published workload context.
 
 Connector discovery uses the documented [security connector schema][connector-schema]
 and preserves all connector rows, including those without offerings or findings.
-GitHub, Azure DevOps, and GitLab are DevOps platforms; reported external
-registries remain external/Other. Their feature support and scanner entitlements
-are not assumed identical.
+GitHub, Azure DevOps, GitLab, Docker Hub, and JFrog appear in DevOps. Reported
+offerings describe connector configuration, not verified health or scanning;
+unrecognized offering families are shown as reported. Feature support and scanner
+entitlements are not assumed identical across these platforms.
 
 Plan/license data is context, never a condition for showing a finding. Azure
 anchor subscription pricing is not an entitlement verdict for AWS/GCP/DevOps.
@@ -215,6 +225,15 @@ SBOM and advanced contextual DevOps features have Defender CSPM requirements;
 basic repository inventory/recommendations and third-party scanning entitlements
 are separate. Check the current [platform/feature matrix][devops-support] rather
 than assuming all capabilities are included in every plan.
+
+### Self-hosted runners and Azure Arc
+
+Self-hosted runners or build agents can run on Azure VMs or [Arc-enabled
+servers][arc-servers], but connector and VM/Arc inventory do not identify which
+machines host them. Match runner/agent inventory to host identities separately;
+then investigate those machines in the overview or the appropriate cloud/Hybrid
+view. Ephemeral and containerized [self-hosted runners][runners] can be missed
+by the VM/Arc check.
 
 ## Defender advanced-hunting examples
 
@@ -316,6 +335,7 @@ availability for the specific environment.
 - [SecurityAlert schema][security-alert]
 - [Security connector platforms, scope, and offerings][connector-schema]
 - [Arc cloud metadata and machine properties][arc-schema]
+- [Azure Arc-enabled servers][arc-servers] and [self-hosted runners][runners]
 - [Apache security advisories][apache]
 
 [transition]: https://learn.microsoft.com/azure/defender-for-cloud/transition-grouped-individual-recommendations
@@ -338,4 +358,6 @@ availability for the specific environment.
 [security-alert]: https://learn.microsoft.com/azure/azure-monitor/reference/tables/securityalert
 [connector-schema]: https://learn.microsoft.com/azure/templates/microsoft.security/securityconnectors
 [arc-schema]: https://learn.microsoft.com/rest/api/hybridcompute/machines/get
+[arc-servers]: https://learn.microsoft.com/azure/azure-arc/servers/overview
+[runners]: https://docs.github.com/actions/concepts/runners/self-hosted-runners
 [apache]: https://logging.apache.org/security.html
