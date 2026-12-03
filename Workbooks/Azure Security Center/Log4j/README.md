@@ -109,9 +109,9 @@ Suspected compromise requires investigation in addition to patching.
 | --- | --- |
 | **Organization overview** (default) | Combine visible environments, unified Log4j findings, wider posture evidence, discovered connectors, Azure subscription plan evidence, and Azure/Arc inventory gaps. |
 | **Azure** | Native Azure machine, container/Kubernetes, application, and serverless findings, narrowed with the workload filter if needed. |
-| **AWS** | AWS findings and connector context, including Arc machines with reported AWS provenance. |
-| **GCP** | GCP findings and connector context, including Arc machines with reported GCP provenance. |
-| **Hybrid / Arc** | Other Arc/hybrid findings and connection/inventory evidence; not a claim that every resource is on-premises. |
+| **AWS** | AWS findings and account-connector context, including Arc machines with reported AWS provenance in findings; an AWS connector is not an EC2 inventory. |
+| **GCP** | GCP findings and connector context, including Arc machines with reported GCP provenance in findings. |
+| **Hybrid / Arc** | Other Arc/hybrid findings; not a claim that every resource is on-premises. |
 | **DevOps** | GitHub, Azure DevOps, GitLab, Docker Hub, and JFrog findings and connectors, including connectors without a Log4j finding. |
 
 Unclassified findings and connectors remain in the organization overview rather
@@ -132,11 +132,14 @@ The shared dashboard has:
 - Organization-level Azure subscription plan evidence that starts from visible
   subscriptions and left-joins reported pricing. Missing records stay **Unknown**;
   only explicitly reported Free/Standard is labeled Foundational/paid.
-- Azure VM/Arc inventory evidence in the overview and applicable cloud/Hybrid
-  views, retaining disconnected Arc machines. It is not shown in DevOps because
-  it does not identify runner hosts. The check excludes AKS node resource groups
-  and does not enumerate all VMSS, native AWS/GCP machines, never-onboarded
-  assets, or containers.
+- Azure VM/Arc inventory evidence in **Organization overview** only, retaining
+  disconnected Arc machines. Showing it as an AWS/GCP/DevOps inventory can be
+  misleading: a native AWS account connector alone does not establish Arc
+  onboarding, and these records do not identify runner hosts. The check excludes
+  AKS node resource groups and does not enumerate all VMSS, native AWS/GCP machines,
+  never-onboarded assets, or containers. Its software-inventory match uses
+  the reported `properties.azureVmId`; no matching row is not proof of an
+  unscanned machine, and a matching row is not proof of a complete Log4j scan.
 - **Guidance / runtime investigation** is on by default. Detailed alert queries
   run only after a workspace is selected.
 
@@ -151,11 +154,12 @@ evidence without expanding scanner entries into duplicate finding rows.
 ### Classification and coverage rules
 
 Assessment source/provider metadata determines environment, not the Azure
-subscription that hosts a connector. A left-joined context lookup reads either
-available [Arc cloud metadata][arc-schema] for an Arc machine or the reported
-connector's platform metadata for other resources. This avoids separate repeated
-ARG lookups while recognizing AWS/GCP Arc machines and connected code/external
-platforms.
+subscription that hosts a connector. A left-joined context lookup reads
+recognized AWS/GCP provenance from available [Arc cloud metadata][arc-schema],
+detected cloud provider, or Arc machine kind for an Arc machine, or the
+reported connector's platform metadata for other resources. This avoids
+separate repeated ARG lookups while recognizing AWS/GCP Arc machines and
+connected code/external platforms.
 Recognized native AWS/GCP provenance takes precedence over Arc representation.
 Code-specific source/provider names and Docker Hub/JFrog identify DevOps;
 missing/new provenance remains **Other** in the overview. External or unresolved
@@ -181,6 +185,19 @@ Plan/license data is context, never a condition for showing a finding. Azure
 anchor subscription pricing is not an entitlement verdict for AWS/GCP/DevOps.
 Inspect native component settings, connector offerings, resource overrides,
 scan results, and portal-specific availability separately.
+
+For AWS, [Defender's AWS account connector][aws-onboarding] discovers an account
+scope; it does not prove that EC2 software inventory or Log4j scanning ran.
+[Agentless machine scanning][agentless] can cover eligible EC2 instances without
+Arc. Arc onboarding is a separate path that the Defender for Servers offering
+can auto-provision when configured and permitted. Compare the selected AWS
+account and regions with native Defender for Cloud inventory/assessments and
+[software inventory][software-inventory]; verify plan, agentless setting, scan
+timing, permissions, and support limits. The distinct [Arc multicloud
+connector][arc-multicloud] may project AWS resources into ARG, but its inventory
+solution is not implied by a Defender security connector. An empty Azure VM/Arc
+subset is neither an AWS coverage failure nor a clean result. Live records in
+the intended tenant still need reconciliation before making a coverage claim.
 
 All ARG queries explicitly filter `{Subscription:subid}`. Queries joining
 `microsoft.security/cvedetails` run at **tenant scope**, because Microsoft
@@ -230,9 +247,8 @@ than assuming all capabilities are included in every plan.
 Self-hosted runners or build agents can run on Azure VMs or [Arc-enabled
 servers][arc-servers], but connector and VM/Arc inventory do not identify which
 machines host them. Match runner/agent inventory to host identities separately;
-then investigate those machines in the overview or the appropriate cloud/Hybrid
-view. Ephemeral and containerized [self-hosted runners][runners] can be missed
-by the VM/Arc check.
+then investigate those machines in the overview. Ephemeral and containerized
+[self-hosted runners][runners] can be missed by the VM/Arc check.
 
 ## Defender advanced-hunting examples
 
@@ -278,7 +294,10 @@ experience. Do not enable active device-discovery probes without authorization.
    scopes, a known resource without inventory evidence, and restricted CVE-detail
    access. Exercise every environment tab and workload filter; reconcile native
    AWS/GCP Arc provenance, unknown types, and connector rows without findings
-   against Organization overview.
+   against Organization overview. For AWS, compare a known EC2 instance and its
+   native Defender results separately from the Azure VM/Arc subset. If the
+   imported workbook still shows raw `Offerings` or the Arc panel in AWS, update
+   it from this template before evaluating the new layout.
 6. **Guidance / runtime investigation** is on by default. Select a workspace
    with actual `SecurityAlert` ingestion, then validate the time range against
    native logs before relying on alert results.
@@ -334,6 +353,9 @@ availability for the specific environment.
 - [SecurityAlert schema][security-alert]
 - [Security connector platforms, scope, and offerings][connector-schema]
 - [Arc cloud metadata and machine properties][arc-schema]
+- [AWS account onboarding and Arc prerequisites][aws-onboarding]
+- [Defender software-inventory ARG schema][software-inventory]
+- [Separate Arc multicloud connector inventory][arc-multicloud]
 - [Azure Arc-enabled servers][arc-servers] and [self-hosted runners][runners]
 - [Apache security advisories][apache]
 
@@ -357,6 +379,9 @@ availability for the specific environment.
 [security-alert]: https://learn.microsoft.com/azure/azure-monitor/reference/tables/securityalert
 [connector-schema]: https://learn.microsoft.com/azure/templates/microsoft.security/securityconnectors
 [arc-schema]: https://learn.microsoft.com/rest/api/hybridcompute/machines/get
+[aws-onboarding]: https://learn.microsoft.com/azure/defender-for-cloud/quickstart-onboard-aws
+[software-inventory]: https://learn.microsoft.com/azure/defender-for-cloud/software-inventory
+[arc-multicloud]: https://learn.microsoft.com/azure/azure-arc/multicloud-connector/overview
 [arc-servers]: https://learn.microsoft.com/azure/azure-arc/servers/overview
 [runners]: https://docs.github.com/actions/concepts/runners/self-hosted-runners
 [apache]: https://logging.apache.org/security.html
