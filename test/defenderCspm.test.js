@@ -24,8 +24,8 @@ describe('Defender CSPM investigation regressions', () => {
         const details = find('recommendation_affected_resources').content;
         assert.equal(summary.exportFieldName, 'AssessmentKey');
         assert.equal(summary.exportParameterName, 'SelectedRecommendationKey');
-        assert.include(summary.query, 'by AssessmentKey = assessment_id, DisplayName');
-        assert.notMatch(summary.query, /make_list|ResourceList/);
+        assert.include(summary.query, 'by assessment_id, DisplayName');
+        assert.notMatch(summary.query, /make_list\s*\(\s*(id|resource)|ResourceList/i);
         assert.include(details.query, 'name =~ "{SelectedRecommendationKey:escape}"');
         assert.include(details.query, 'properties.status.code =~ "Unhealthy"');
         assert.include(details.query, '| take 250');
@@ -36,6 +36,24 @@ describe('Defender CSPM investigation regressions', () => {
             assert.include(content.query, 'isnull(remediationDueDate), "No due date"');
             assert.include(content.query, 'tolower(tostring(properties.assignedResourceId))');
         }
+    });
+
+    it('offers reported Defender links and describes read-only, bounded resource actions', () => {
+        const panel = find('recommendation_affected_resources_panel');
+        const table = find('recommendation_affected_resources').content;
+        const guidance = find('recommendation_affected_resources_guidance');
+        assert.equal(panel.customWidth, '100');
+        assert.equal(find('recommendation_assignment_status').customWidth, '100');
+        assert.include(table.query, 'PortalLink = coalesce(tostring(properties.links.azurePortal)');
+        assert.include(table.query, 'isGrace, PortalLink');
+        assert.equal(table.gridSettings.formatters.find(f => f.columnMatch === 'PortalLink')
+            .formatOptions.linkTarget, 'Url');
+        assert.isTrue(table.gridSettings.filter);
+        assert.include(guidance.content.json, 'read-only');
+        assert.include(guidance.content.json, 'filters only these rows');
+        assert.deepEqual(guidance.conditionalVisibility, {
+            parameterName: 'SelectedRecommendationKey', comparison: 'isNotEqualTo', value: ''
+        });
     });
 
     it('guards every row-dependent query and offers an inverse selection prompt under the correct tab', () => {
@@ -50,16 +68,20 @@ describe('Defender CSPM investigation regressions', () => {
                 item.type === 3 && item.content.query.includes(`{${parameter}:escape}`));
             assert.isNotEmpty(consumers, `No consumers of ${parameter}`);
             consumers.forEach(({ item, ancestors }) => {
+                const guard = parameter === 'apId' && item.name === 'selected_attack_entity_alerts'
+                    ? 'SelectedAttackEntity' : parameter;
                 assert.deepEqual(item.conditionalVisibility, {
-                    parameterName: parameter, comparison: 'isNotEqualTo', value: ''
+                    parameterName: guard, comparison: 'isNotEqualTo', value: ''
                 });
                 assert.isTrue(ancestors.some(parent =>
                     parent.conditionalVisibility?.parameterName === 'tab' &&
                     parent.conditionalVisibility.value === tab));
-                assert.isTrue(ancestors.at(-1).content.items.some(sibling =>
-                    sibling.type === 1 && sibling.conditionalVisibility?.parameterName === parameter &&
-                    sibling.conditionalVisibility.comparison === 'isEqualTo' &&
-                    sibling.conditionalVisibility.value === ''));
+                if (parameter !== 'SelectedFindingId') {
+                    assert.isTrue(ancestors.at(-1).content.items.some(sibling =>
+                        sibling.type === 1 && sibling.conditionalVisibility?.parameterName === guard &&
+                        sibling.conditionalVisibility.comparison === 'isEqualTo' &&
+                        sibling.conditionalVisibility.value === ''));
+                }
             });
         }
     });
@@ -73,6 +95,21 @@ describe('Defender CSPM investigation regressions', () => {
             assert.include(content.noDataMessage, 'Only the first condition');
             assert.isAtMost((content.query.match(/\|\s*mv-expand\b/g) || []).length, 3);
         }
+    });
+
+    it('links each recommendation in the governance and attack-path tables to Defender', () => {
+        for (const name of ['query - 3', 'recommendation_with_gov_rule', 'recommendation_without_gov_rule']) {
+            const item = find(name);
+            assert.equal(item.customWidth, '100');
+            assert.include(item.content.query, 'AssessmentKey = tostring(assessment_id)');
+            assert.include(item.content.query, 'Recommendations.ReactView/filters~/');
+            assert.include(item.content.query, 'RecommendationUrl');
+            assert.equal(item.content.gridSettings.formatters.find(f => f.columnMatch === 'RecommendationUrl')
+                .formatOptions.linkTarget, 'Url');
+            assert.isTrue(item.content.gridSettings.filter);
+        }
+        assert.include(find('governance_match_guidance').content.json, 'does not prove');
+        assert.include(find('attack_path_recommendations_guidance').content.json, 'not affected resources');
     });
 
     it('keeps full selected-record context readable and exportable without a wide single-row grid', () => {
@@ -109,7 +146,7 @@ describe('Defender CSPM investigation regressions', () => {
         assert.include(find('findings_completeness').content.query, 'Card lists do not search omitted records');
     });
 
-    it('shows both record types and every state, including zero counts, before charting the state mix', () => {
+    it('omits empty record types and states while preserving nonzero unknown states', () => {
         const totals = find('findings_counts').content.query;
         const states = find('findings_overall_state_counts').content.query;
         const pie = find('findings_overall_state_chart').content;
@@ -119,13 +156,15 @@ describe('Defender CSPM investigation regressions', () => {
         for (const state of ['Unhealthy', 'Healthy', 'Not applicable', 'Other or unknown']) {
             assert.include(states, `"${state}"`);
         }
-        assert.notInclude(states, '| where Count > 0');
+        assert.include(totals, '| where Total > 0');
+        assert.include(states, '| where Count > 0');
         assert.equal(pie.visualization, 'piechart');
         assert.include(pie.query, '| where Count > 0');
         for (const label of ['Recommendations', 'Detailed findings']) {
             assert.include(byType, `"${label}"`);
         }
         assert.include(byType, 'DetailTotal = countif(not(IsRecommendation))');
+        assert.include(byType, '| where Total > 0');
     });
 
     it('drills into one finding group without a row-limit selector or stale cross-group details', () => {
@@ -177,21 +216,35 @@ describe('Defender CSPM investigation regressions', () => {
 
     it('uses single-select cards for every drilldown and removes unused selection exports', () => {
         for (const name of ['attack_path_list_summary', 'query - 30', 'recommendation_assignment_status',
-            'finding_groups', 'all_recommendations', 'detailed_findings']) {
+            'finding_groups', 'all_recommendations', 'detailed_findings', 'attack_path_risk_categories',
+            'attack_path_resource_type', 'attack_path_entity_selection']) {
             const content = find(name).content;
             assert.equal(content.visualization, 'tiles', name);
             assert.isString(content.exportParameterName, name);
             assert.isString(content.exportFieldName, name);
             assert.notProperty(content, 'exportParameters', name);
         }
-        for (const name of ['attack_path_risk_categories', 'attack_path_affected_resources',
-            'recommendation_records_table', 'detailed_finding_records_table']) {
-            assert.notProperty(find(name).content, 'exportParameterName', name);
+        assert.notProperty(find('attack_path_affected_resources').content, 'exportParameterName');
+        assert.isFalse(items.some(({ item }) =>
+            ['recommendation_records_table_group', 'detailed_finding_records_table_group'].includes(item.name)));
+    });
+
+    it('uses compact resource labels and hides finding details until a finding is selected', () => {
+        for (const name of ['all_recommendations', 'detailed_findings']) {
+            const content = find(name).content;
+            assert.include(content.query, 'GitHubOwner');
+            assert.include(content.query, 'strcat(GitHubOwner, "/", GitHubRepo)');
+            assert.include(content.query, 'substring(ResourceLabel, 0, 120)');
+            assert.include(content.query, 'Resource not reported');
+            assert.notInclude(content.query, '" | Record: "');
+            assert.notProperty(content.tileSettings, 'bottomContent');
         }
-        for (const name of ['recommendation_records_table_group', 'detailed_finding_records_table_group']) {
-            assert.equal(find(name).content.loadType, 'explicit');
-            assert.equal(find(name).content.items[0].content.gridSettings.rowLimit, 100);
-        }
+        assert.equal(find('all_recommendations').content.exportFieldName, 'AssessmentId');
+        assert.equal(find('detailed_findings').content.exportFieldName, 'FindingId');
+        assert.deepEqual(find('selected_finding_details').conditionalVisibility, {
+            parameterName: 'SelectedFindingId', comparison: 'isNotEqualTo', value: ''
+        });
+        assert.isFalse(items.some(({ item }) => item.name === 'selected_finding_details_prompt'));
     });
 
     it('declares selection parameters as global before links clear or change them', () => {
@@ -200,7 +253,11 @@ describe('Defender CSPM investigation regressions', () => {
             Attack_Path: 'All',
             apId: '',
             SelectedRecommendationKey: '',
-            SelectedFindingGroup: ''
+            SelectedFindingGroup: '',
+            SelectedEntityType: '',
+            SelectedAttackEntity: '',
+            SelectedAttackRisk: 'All',
+            ShowAdditionalInformation: 'On'
         };
         for (const [name, value] of Object.entries(defaults)) {
             const parameter = parameters.find(candidate => candidate.name === name);
@@ -209,31 +266,105 @@ describe('Defender CSPM investigation regressions', () => {
             assert.isTrue(parameter.isHiddenWhenLocked, name);
             assert.equal(parameter.value, value, name);
         }
-        for (const name of ['clear_attack_path_selections', 'clear_recommendation_selection',
-            'clear_finding_group']) {
+        for (const name of ['clear_attack_path_risk', 'clear_entity_type', 'clear_recommendation_selection',
+            'clear_finding_group', 'additional_information_toggle']) {
             for (const link of find(name).content.links) {
                 assert.equal(link.linkTarget, 'parameter');
                 assert.property(defaults, link.cellValue);
-                assert.equal(link.subTarget, defaults[link.cellValue]);
+                if (name !== 'additional_information_toggle') assert.equal(link.subTarget, defaults[link.cellValue]);
             }
         }
+        assert.isFalse(items.some(({ item }) => item.name === 'clear_attack_path_selections'));
     });
 
     it('uses the same eligible attack-path grouping for the total and risk breakdown', () => {
-        const total = find('query - 24').content.query;
-        const risk = find('query - 25').content.query;
-        const tabTotal = find('num_of_attack_path').content.query;
-        const tabRisk = find('attack_path_risk_categories').content.query;
+        const total = find('num_of_attack_path').content.query;
+        const risk = find('attack_path_risk_categories').content.query;
         const prefix = total.split('| summarize AttackPaths = count()')[0];
         assert.include(prefix, 'coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name)');
         assert.include(prefix, '| summarize RiskRank = max(RiskRank) by GroupId');
         assert.isBelow(prefix.indexOf('| where mapVersion =='), prefix.indexOf('| summarize RiskRank = max(RiskRank)'));
         assert.isBelow(prefix.indexOf('| summarize RiskRank = max(RiskRank)'), prefix.indexOf('| where RiskRank > 0'));
         assert.isTrue(risk.startsWith(prefix));
-        assert.isTrue(tabTotal.startsWith(prefix));
-        assert.equal(tabRisk, risk);
-        assert.include(find('attack_path_resource_type').content.title, 'entity types');
+        assert.include(find('attack_path_resource_type').content.title.toLowerCase(), 'entity types');
         assert.include(find('attack_path_resource_type').content.query, '| distinct nodeName, nodeType');
+        for (const name of ['attack_path_list_summary', 'query - 30', 'selected_attack_path',
+            'attack_path_affected_resources', 'attack_path_graph', 'attack_path_entity_selection']) {
+            const query = find(name).content.query;
+            assert.include(query, '| summarize GroupRank = max(RiskRank) by GroupId', name);
+            assert.include(query, '"{SelectedAttackRisk:escape}" == "All" or GroupRisk', name);
+        }
+        assert.isFalse(items.some(({ item }) => ['query - 24', 'query - 25'].includes(item.name)));
+    });
+
+    it('allows optional guidance to be turned off without hiding headings or selection prompts', () => {
+        const toggle = find('additional_information_toggle').content.links;
+        assert.deepEqual(toggle.map(link => link.subTarget), ['On', 'Off']);
+        for (const name of ['cspm_overview_guidance', 'attack_path_risk_filter_guidance',
+            'attack_path_entity_guidance', 'all_findings_guidance', 'selected_recommendation_guidance',
+            'selected_finding_guidance']) {
+            const entry = items.find(({ item }) => item.name === name);
+            assert.isTrue(entry.ancestors.some(parent =>
+                parent.conditionalVisibility?.parameterName === 'ShowAdditionalInformation' &&
+                parent.conditionalVisibility.value === 'On'), name);
+        }
+        for (const name of ['all_findings_guidance_heading', 'attack_path_resource_selection_prompt',
+            'selected_attack_entity_prompt']) {
+            const entry = items.find(({ item }) => item.name === name);
+            assert.exists(entry, name);
+            assert.isFalse(entry.ancestors.some(parent =>
+                parent.conditionalVisibility?.parameterName === 'ShowAdditionalInformation'), name);
+        }
+    });
+
+    it('investigates reported Azure resources and exact-ID active alerts without matching names', () => {
+        const resources = find('attack_path_affected_resources').content;
+        const cards = find('attack_path_entity_selection').content;
+        const alerts = find('selected_attack_entity_alerts').content;
+        assert.isTrue(resources.gridSettings.filter);
+        assert.equal(resources.gridSettings.formatters.find(f => f.columnMatch === 'ResourceId')
+            .formatOptions.linkTarget, 'Resource');
+        assert.include(resources.query, 'EntityInternalId startswith "/subscriptions/"');
+        assert.include(resources.query, 'EntityJson');
+        assert.notInclude(resources.query, 'join kind=leftouter');
+        assert.equal(cards.exportParameterName, 'SelectedAttackEntity');
+        assert.include(cards.query, '"risk", "{SelectedAttackRisk:escape}"');
+        assert.include(cards.query, '"path", name');
+        assert.include(alerts.query, 'tostring(Identifier.AzureResourceId) =~ tostring(selected.resource)');
+        assert.include(alerts.query, 'tostring(selected.path) == "{apId:escape}"');
+        assert.include(alerts.query, 'tostring(selected.risk) == "{SelectedAttackRisk:escape}"');
+        assert.include(alerts.query, 'tostring(selected.type) == "{Attack_Path:escape}"');
+        assert.include(alerts.query, 'tostring(selected.["search"]) == "{AttackPathSearch:escape}"');
+        assert.include(alerts.query, 'isnotempty(tostring(selected.resource))');
+        assert.include(alerts.query, 'SelectedPaths = make_list_if(properties, name == "{apId:escape}", 2000)');
+        assert.include(alerts.query, 'GroupRank = max(RiskRank)');
+        assert.include(alerts.query, 'tostring(Entity.entityInternalId) == tostring(selected.entity)');
+        assert.include(alerts.query, 'ResourceId =~ tostring(selected.resource)');
+        assert.include(alerts.query, 'tostring(properties.AlertUri)');
+        assert.include(alerts.query, '| take 250');
+        assert.equal(alerts.gridSettings.formatters.find(f => f.columnMatch === 'AlertUrl')
+            .formatOptions.linkTarget, 'Url');
+    });
+
+    it('summarizes subscription plans without dropping additional workloads and lists DevOps connectors separately', () => {
+        const matrix = find('defender_plans_by_subscription').content;
+        assert.include(matrix.query, '| summarize Plans = make_bag(pack(name, PlanDetail)) by subscriptionId');
+        assert.include(matrix.query, 'bag_remove_keys(Plans');
+        assert.include(matrix.query, 'CloudPosture = tostring(Plans.CloudPosture)');
+        assert.include(matrix.query, 'properties.resourcesCoverageStatus');
+        assert.equal(find('all_plan_detail_group').content.loadType, 'explicit');
+        const connectors = find('devops_connectors');
+        assert.equal(connectors.conditionalVisibility.value, 'main');
+        assert.include(connectors.content.query, 'microsoft.security/securityconnectors');
+        assert.include(connectors.content.query, '"AzureDevOps", "Github", "Gitlab"');
+        assert.include(connectors.content.query, 'tostring(properties.offerings)');
+        assert.notInclude(connectors.content.query, 'securescore');
+        assert.include(find('devops_connector_guidance').content.json, 'does not calculate a separate connector score');
+        const repos = find('devops_repositories').content;
+        assert.include(repos.query, 'properties.repoUrl');
+        assert.include(repos.query, '| take 1000');
+        assert.equal(find('devops_repository_group').content.loadType, 'explicit');
+        assert.include(find('subscription_secure_scores').content.query, 'ScoreScopeId = extract');
     });
 
     it('keeps CSPM coverage separate from the optional all-plan and subplan inventory', () => {
@@ -263,6 +394,9 @@ describe('Defender CSPM investigation regressions', () => {
             .forEach(({ item }) => {
                 assert.isAtMost((item.content.query.match(/\|\s*mv-expand\b/g) || []).length, 3, item.name);
                 assert.isAtMost((item.content.query.match(/\|\s*join\b/g) || []).length, 3, item.name);
+                const rightTables = [...item.content.query.matchAll(/\|\s*join\s+(?:kind=\w+\s*)?\(\s*(\w+)/gi)]
+                    .map(match => match[1].toLowerCase());
+                assert.equal(rightTables.length, new Set(rightTables).size, item.name);
             });
     });
 

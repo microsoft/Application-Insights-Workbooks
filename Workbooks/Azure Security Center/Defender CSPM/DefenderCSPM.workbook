@@ -78,6 +78,45 @@
             "isGlobal": true,
             "isHiddenWhenLocked": true,
             "value": ""
+          },
+          {
+            "id": "36fca8cb-a8d1-411c-beb0-d6c97345ad96",
+            "version": "KqlParameterItem/1.0",
+            "name": "SelectedEntityType",
+            "label": "Selected entity type",
+            "type": 1,
+            "isGlobal": true,
+            "isHiddenWhenLocked": true,
+            "value": ""
+          },
+          {
+            "id": "39a8b3bb-953e-4be6-bfc8-005375024b0d",
+            "version": "KqlParameterItem/1.0",
+            "name": "SelectedAttackRisk",
+            "label": "Selected attack-path risk",
+            "type": 1,
+            "isGlobal": true,
+            "isHiddenWhenLocked": true,
+            "value": "All"
+          },
+          {
+            "id": "00ce349b-a79e-49bc-8cb2-72d4bdfdcfbf",
+            "version": "KqlParameterItem/1.0",
+            "name": "ShowAdditionalInformation",
+            "label": "Additional information",
+            "type": 1,
+            "isGlobal": true,
+            "isHiddenWhenLocked": true,
+            "value": "On"
+          },
+          {
+            "id": "a59d12fd-cd9e-4e84-9d4c-9a7d604bcfc2",
+            "version": "KqlParameterItem/1.0",
+            "name": "SelectedAttackEntity",
+            "type": 1,
+            "isGlobal": true,
+            "isHiddenWhenLocked": true,
+            "value": ""
           }
         ],
         "style": "above",
@@ -85,6 +124,32 @@
         "resourceType": "microsoft.operationalinsights/workspaces"
       },
       "name": "wkbk_main_param"
+    },
+    {
+      "type": 11,
+      "name": "additional_information_toggle",
+      "content": {
+        "version": "LinkItem/1.0",
+        "style": "pills",
+        "links": [
+          {
+            "id": "68992e02-4c45-481b-91da-a2baa35fd4c4",
+            "cellValue": "ShowAdditionalInformation",
+            "linkTarget": "parameter",
+            "linkLabel": "Additional information: On",
+            "subTarget": "On",
+            "style": "link"
+          },
+          {
+            "id": "32fc605c-839e-485e-a964-ebc51fe18952",
+            "cellValue": "ShowAdditionalInformation",
+            "linkTarget": "parameter",
+            "linkLabel": "Off",
+            "subTarget": "Off",
+            "style": "link"
+          }
+        ]
+      }
     },
     {
       "type": 11,
@@ -129,22 +194,37 @@
       "name": "tab"
     },
     {
-      "type": 1,
+      "type": 12,
+      "name": "cspm_overview_guidance_information",
       "content": {
-        "json": "This workbook uses Azure Resource Graph for the selected subscriptions. Review Defender plans, then **Settings & monitoring** in portal order. **Enabled** means a reported configuration, not verified resource coverage or absence of risk. Use **All findings** for recommendations beyond those linked to attack paths. Reader access is required at the selected scopes; this workbook does not change settings.\n\nAttack-path counts group records by correlation ID (falling back to attack-path ID or name), include supported paths with a reported risk level, and use the highest reported risk in each group for both the total and risk breakdown."
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "This workbook uses Azure Resource Graph for the selected subscriptions. Review Defender plans, then **Settings & monitoring** in portal order. **Enabled** means a reported configuration, not verified resource coverage or absence of risk. Use **All findings** for recommendations beyond those linked to attack paths. Reader access is required at the selected scopes; this workbook does not change settings."
+            },
+            "conditionalVisibility": {
+              "parameterName": "tab",
+              "comparison": "isEqualTo",
+              "value": "main"
+            },
+            "name": "cspm_overview_guidance"
+          }
+        ]
       },
       "conditionalVisibility": {
-        "parameterName": "tab",
+        "parameterName": "ShowAdditionalInformation",
         "comparison": "isEqualTo",
-        "value": "main"
-      },
-      "name": "cspm_overview_guidance"
+        "value": "On"
+      }
     },
     {
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "securityresources\r\n| where type == \"microsoft.security/securescores\" and tostring(properties.displayName) != \"Score grace excluded\"\r\n| extend secScore = round(properties.score.percentage * 100.0,0)\r\n| extend env = tostring(properties.environment)\r\n| project subscriptionId,secScore, env\n| order by secScore asc nulls last, subscriptionId asc, env asc",
+        "query": "securityresources\r\n| where type == \"microsoft.security/securescores\" and tostring(properties.displayName) != \"Score grace excluded\"\r\n| extend secScore = round(properties.score.percentage * 100.0,0)\r\n| extend env = tostring(properties.environment)\r\n| extend ScoreScopeId = extract(\"(?i)^(.*)/providers/microsoft.security/securescores/[^/]+$\", 1, id)\n| extend ScoreScope = case(isempty(ScoreScopeId), \"Scope not reported\", ScoreScopeId =~ strcat(\"/subscriptions/\", subscriptionId), \"Subscription\", ScoreScopeId)\n| project subscriptionId, ScoreScope, secScore, env\n| order by secScore asc nulls last, subscriptionId asc, env asc",
         "size": 1,
         "aggregation": 3,
         "queryType": 1,
@@ -200,6 +280,10 @@
             {
               "columnId": "env",
               "label": "Cloud"
+            },
+            {
+              "columnId": "ScoreScope",
+              "label": "Reported score scope"
             }
           ],
           "sortBy": [
@@ -218,7 +302,7 @@
             "sortOrder": 1
           }
         ],
-        "title": "Secure score by subscription - lowest first"
+        "title": "Secure score by reported scope - lowest first"
       },
       "conditionalVisibility": {
         "parameterName": "tab",
@@ -232,129 +316,197 @@
       }
     },
     {
-      "type": 3,
-      "content": {
-        "version": "KqlItem/1.0",
-        "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\"\n| extend GroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name)),\n    riskLevelText = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel)),\n    hasRiskCategories = isnotnull(properties.riskCategories),\n    mapVersion = iff(tostring(properties.attackPathVersion) =~ \"V2\", \"v2\", \"v1\")\n| where mapVersion == \"v2\" or hasRiskCategories\n| extend RiskRank = case(riskLevelText =~ \"Critical\", 4, riskLevelText =~ \"High\", 3,\n    riskLevelText =~ \"Medium\", 2, riskLevelText =~ \"Low\", 1, 0)\n| summarize RiskRank = max(RiskRank) by GroupId\n| where RiskRank > 0\n| extend RiskLevel = case(RiskRank == 4, \"Critical\", RiskRank == 3, \"High\", RiskRank == 2, \"Medium\", \"Low\")\n| summarize AttackPaths = count()\n| project Label = \"Attack paths\", AttackPaths",
-        "size": 4,
-        "queryType": 1,
-        "resourceType": "microsoft.resourcegraph/resources",
-        "crossComponentResources": [
-          "{subscriptions}"
-        ],
-        "visualization": "tiles",
-        "tileSettings": {
-          "titleContent": {
-            "columnMatch": "Label",
-            "formatter": 1
-          },
-          "leftContent": {
-            "columnMatch": "AttackPaths",
-            "formatter": 12,
-            "formatOptions": {
-              "palette": "blue"
-            },
-            "numberFormat": {
-              "unit": 0,
-              "options": {
-                "style": "decimal",
-                "useGrouping": true,
-                "maximumFractionDigits": 0
-              }
-            }
-          },
-          "showBorder": true,
-          "size": "auto"
-        },
-        "textSettings": {
-          "style": "bignumber"
-        },
-        "title": "Attack paths"
+      "type": 12,
+      "name": "devops_connector_guidance_information",
+      "conditionalVisibility": {
+        "parameterName": "ShowAdditionalInformation",
+        "comparison": "isEqualTo",
+        "value": "On"
       },
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "name": "devops_connector_guidance",
+            "conditionalVisibility": {
+              "parameterName": "tab",
+              "comparison": "isEqualTo",
+              "value": "main"
+            },
+            "content": {
+              "json": "DevOps connectors are listed separately from Secure Score. The score table shows the scope of each reported score; this inventory does not calculate a separate connector score. Inspect reported offerings and open the connector for its configuration. Repository recommendations are available in **All findings**; absence of a connector or offering here does not prove it is disabled."
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": 3,
+      "name": "devops_connectors",
       "conditionalVisibility": {
         "parameterName": "tab",
         "comparison": "isEqualTo",
         "value": "main"
       },
-      "customWidth": "25",
-      "name": "query - 24",
-      "styleSettings": {
-        "showBorder": true
-      }
-    },
-    {
-      "type": 3,
+      "customWidth": "100",
       "content": {
         "version": "KqlItem/1.0",
-        "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\"\n| extend GroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name)),\n    riskLevelText = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel)),\n    hasRiskCategories = isnotnull(properties.riskCategories),\n    mapVersion = iff(tostring(properties.attackPathVersion) =~ \"V2\", \"v2\", \"v1\")\n| where mapVersion == \"v2\" or hasRiskCategories\n| extend RiskRank = case(riskLevelText =~ \"Critical\", 4, riskLevelText =~ \"High\", 3,\n    riskLevelText =~ \"Medium\", 2, riskLevelText =~ \"Low\", 1, 0)\n| summarize RiskRank = max(RiskRank) by GroupId\n| where RiskRank > 0\n| extend RiskLevel = case(RiskRank == 4, \"Critical\", RiskRank == 3, \"High\", RiskRank == 2, \"Medium\", \"Low\")\n| summarize AttackPaths = count() by RiskLevel\n| extend RiskOrder = case(RiskLevel == \"Critical\", 0, RiskLevel == \"High\", 1, RiskLevel == \"Medium\", 2, 3)\n| order by RiskOrder asc\n| project RiskLevel, AttackPaths",
-        "size": 4,
+        "title": "DevOps connectors and reported offerings",
+        "size": 0,
+        "query": "resources\n| where type =~ \"microsoft.security/securityconnectors\"\n| where tostring(properties.environmentName) in~ (\"AzureDevOps\", \"Github\", \"Gitlab\")\n| project subscriptionId, Connector = name, Platform = tostring(properties.environmentName),\n    Provisioning = coalesce(tostring(properties.provisioningState), \"Not reported\"),\n    Offerings = tostring(properties.offerings), ConnectorId = id\n| order by Platform asc, Connector asc",
         "queryType": 1,
         "resourceType": "microsoft.resourcegraph/resources",
         "crossComponentResources": [
           "{subscriptions}"
         ],
         "visualization": "table",
-        "title": "Attack paths by risk",
+        "noDataMessage": "No DevOps connectors were returned for the selected subscriptions. Check scope, access, and connector onboarding.",
         "gridSettings": {
+          "filter": true,
+          "rowLimit": 1000,
           "formatters": [
             {
-              "columnMatch": "RiskLevel",
-              "formatter": 1,
+              "columnMatch": "subscriptionId",
+              "formatter": 15,
               "formatOptions": {
-                "customColumnWidthSetting": "40%"
+                "showIcon": true
               }
             },
             {
-              "columnMatch": "AttackPaths",
-              "formatter": 8,
+              "columnMatch": "Offerings",
+              "formatter": 13,
               "formatOptions": {
-                "palette": "blue",
-                "customColumnWidthSetting": "60%"
-              },
-              "numberFormat": {
-                "unit": 0,
-                "options": {
-                  "style": "decimal",
-                  "useGrouping": true,
-                  "maximumFractionDigits": 0
-                }
+                "linkTarget": "CellDetails",
+                "linkLabel": "Inspect reported offerings"
+              }
+            },
+            {
+              "columnMatch": "ConnectorId",
+              "formatter": 13,
+              "formatOptions": {
+                "linkTarget": "Resource",
+                "linkLabel": "Open connector"
               }
             }
           ],
           "labelSettings": [
             {
-              "columnId": "RiskLevel",
-              "label": "Risk level"
+              "columnId": "subscriptionId",
+              "label": "Hosting subscription"
             },
             {
-              "columnId": "AttackPaths",
-              "label": "Attack paths"
+              "columnId": "ConnectorId",
+              "label": "Connector resource"
             }
           ]
         }
-      },
+      }
+    },
+    {
+      "type": 12,
+      "name": "devops_repository_group",
       "conditionalVisibility": {
         "parameterName": "tab",
         "comparison": "isEqualTo",
         "value": "main"
       },
-      "customWidth": "75",
-      "name": "query - 25",
-      "styleSettings": {
-        "showBorder": true
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "title": "Show reported DevOps repositories",
+        "loadType": "explicit",
+        "items": [
+          {
+            "type": 3,
+            "name": "devops_repositories",
+            "content": {
+              "version": "KqlItem/1.0",
+              "title": "Reported DevOps repositories and projects - first 1,000",
+              "query": "securityresources\n| where type in~ (\"microsoft.security/securityconnectors/devops/azuredevopsorgs/projects/repos\",\n    \"microsoft.security/securityconnectors/devops/githubowners/repos\",\n    \"microsoft.security/securityconnectors/devops/gitlabgroups/projects\")\n| extend Platform = case(type has \"azuredevops\", \"Azure DevOps\", type has \"github\", \"GitHub\", \"GitLab\"),\n    Connector = extract(\"(?i)/securityconnectors/([^/]+)/\", 1, id),\n    Organization = tostring(split(id, \"/\")[12]),\n    Project = iff(type has \"azuredevops\", tostring(split(id, \"/\")[14]), \"\"),\n    Onboarding = coalesce(tostring(properties.onboardingState), \"Not reported\"),\n    RepositoryUrl = coalesce(tostring(properties.repoUrl), tostring(properties.htmlUrl), tostring(properties.url))\n| project subscriptionId, Platform, Connector, Organization, Project, Repository = name, Onboarding, RepositoryUrl\n| order by Platform asc, Connector asc, Organization asc, Project asc, Repository asc\n| take 1000",
+              "size": 0,
+              "queryType": 1,
+              "resourceType": "microsoft.resourcegraph/resources",
+              "crossComponentResources": [
+                "{subscriptions}"
+              ],
+              "visualization": "table",
+              "noDataMessage": "No DevOps repository or project records were returned. Check scope, access, connector onboarding, and Resource Graph reporting.",
+              "gridSettings": {
+                "filter": true,
+                "rowLimit": 1000,
+                "formatters": [
+                  {
+                    "columnMatch": "subscriptionId",
+                    "formatter": 15,
+                    "formatOptions": {
+                      "showIcon": true
+                    }
+                  },
+                  {
+                    "columnMatch": "RepositoryUrl",
+                    "formatter": 13,
+                    "formatOptions": {
+                      "linkTarget": "Url",
+                      "linkLabel": "Open repository"
+                    }
+                  }
+                ],
+                "labelSettings": [
+                  {
+                    "columnId": "subscriptionId",
+                    "label": "Hosting subscription"
+                  },
+                  {
+                    "columnId": "RepositoryUrl",
+                    "label": "Reported repository link"
+                  }
+                ]
+              }
+            }
+          }
+        ]
       }
     },
     {
       "type": 1,
+      "name": "text - 23_heading",
       "content": {
-        "json": "## Defender CSPM plan\nThe compact view shows the reported subscription-level CSPM plan and provider-reported resource coverage. Partial coverage can indicate resource-level overrides; it does not prove that scanning succeeded. The Settings panels below show the eight CSPM components. Use the optional inventory for other plans, pricing tiers, and subplans. Missing configurations are not assumed to be disabled."
+        "json": "## Defender CSPM plan"
       },
       "conditionalVisibility": {
         "parameterName": "tab",
         "comparison": "isEqualTo",
         "value": "main"
+      }
+    },
+    {
+      "type": 12,
+      "name": "text - 23_information",
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "The compact view shows the reported subscription-level CSPM plan and provider-reported resource coverage. Partial coverage can indicate resource-level overrides; it does not prove that scanning succeeded. The Settings panels below show the eight CSPM components. Use the optional inventory for other plans, pricing tiers, and subplans. Missing configurations are not assumed to be disabled."
+            },
+            "conditionalVisibility": {
+              "parameterName": "tab",
+              "comparison": "isEqualTo",
+              "value": "main"
+            },
+            "name": "text - 23"
+          }
+        ]
       },
-      "name": "text - 23"
+      "conditionalVisibility": {
+        "parameterName": "ShowAdditionalInformation",
+        "comparison": "isEqualTo",
+        "value": "On"
+      }
     },
     {
       "type": 3,
@@ -463,12 +615,36 @@
         "loadButtonText": "Show all Defender plans and subplans",
         "items": [
           {
+            "type": 12,
+            "name": "plan_matrix_guidance_information",
+            "conditionalVisibility": {
+              "parameterName": "ShowAdditionalInformation",
+              "comparison": "isEqualTo",
+              "value": "On"
+            },
+            "content": {
+              "version": "NotebookGroup/1.0",
+              "groupType": "editable",
+              "items": [
+                {
+                  "type": 1,
+                  "name": "plan_matrix_guidance",
+                  "content": {
+                    "json": "One row per subscription. Cells show the reported pricing tier, subplan, and resource coverage when supplied; an empty cell means no configuration was returned, not that the plan is disabled. Open **Other reported plans** for additional workloads, or expand the workload detail table below."
+                  }
+                }
+              ]
+            }
+          },
+          {
             "type": 3,
+            "name": "defender_plans_by_subscription",
+            "customWidth": "100",
             "content": {
               "version": "KqlItem/1.0",
-              "title": "All reported Defender plans and subplans",
-              "query": "securityresources\n| where type =~ \"microsoft.security/pricings\"\n| where id =~ strcat(\"/subscriptions/\", subscriptionId, \"/providers/Microsoft.Security/pricings/\", name)\n| extend PricingTier = tostring(properties.pricingTier), SubPlan = tostring(properties.subPlan)\n| extend Status = case(PricingTier =~ \"Standard\", \"Enabled\", PricingTier =~ \"Free\", \"Disabled\", \"Not reported\")\n| extend planOrder = iff(name =~ \"CloudPosture\", 0, 1)\n| order by planOrder asc, name asc, subscriptionId asc\n| project subscriptionId, Plan = name, Status, PricingTier, SubPlan, ResourceCoverage = tostring(properties.resourcesCoverageStatus)",
-              "size": 1,
+              "title": "Plans by subscription",
+              "size": 0,
+              "query": "securityresources\n| where type =~ \"microsoft.security/pricings\"\n| where id =~ strcat(\"/subscriptions/\", subscriptionId, \"/providers/Microsoft.Security/pricings/\", name)\n| extend Tier = coalesce(tostring(properties.pricingTier), \"Not reported\"), SubPlan = tostring(properties.subPlan), Coverage = tostring(properties.resourcesCoverageStatus)\n| extend PlanDetail = strcat(Tier, iff(isnotempty(SubPlan), strcat(\" / \", SubPlan), \"\"), iff(isnotempty(Coverage), strcat(\" / \", Coverage), \"\"))\n| summarize Plans = make_bag(pack(name, PlanDetail)) by subscriptionId\n| project subscriptionId, CloudPosture = tostring(Plans.CloudPosture), VirtualMachines = tostring(Plans.VirtualMachines), Containers = tostring(Plans.Containers), StorageAccounts = tostring(Plans.StorageAccounts), SqlServers = tostring(Plans.SqlServers), SqlServerVirtualMachines = tostring(Plans.SqlServerVirtualMachines), AppServices = tostring(Plans.AppServices), KeyVaults = tostring(Plans.KeyVaults), Arm = tostring(Plans.Arm), OtherPlans = tostring(bag_remove_keys(Plans, dynamic([\"CloudPosture\",\"VirtualMachines\",\"Containers\",\"StorageAccounts\",\"SqlServers\",\"SqlServerVirtualMachines\",\"AppServices\",\"KeyVaults\",\"Arm\"])))\n| order by subscriptionId asc",
               "queryType": 1,
               "resourceType": "microsoft.resourcegraph/resources",
               "crossComponentResources": [
@@ -488,48 +664,11 @@
                     }
                   },
                   {
-                    "columnMatch": "Status",
-                    "formatter": 18,
+                    "columnMatch": "OtherPlans",
+                    "formatter": 13,
                     "formatOptions": {
-                      "thresholdsOptions": "colors",
-                      "thresholdsGrid": [
-                        {
-                          "operator": "==",
-                          "thresholdValue": "Enabled",
-                          "representation": "green",
-                          "text": "{0}{1}"
-                        },
-                        {
-                          "operator": "==",
-                          "thresholdValue": "Disabled",
-                          "representation": "redBright",
-                          "text": "{0}{1}"
-                        },
-                        {
-                          "operator": "==",
-                          "thresholdValue": "Plan disabled",
-                          "representation": "redBright",
-                          "text": "{0}{1}"
-                        },
-                        {
-                          "operator": "==",
-                          "thresholdValue": "Operation failed",
-                          "representation": "redBright",
-                          "text": "{0}{1}"
-                        },
-                        {
-                          "operator": "==",
-                          "thresholdValue": "Conflicting",
-                          "representation": "redBright",
-                          "text": "{0}{1}"
-                        },
-                        {
-                          "operator": "Default",
-                          "thresholdValue": null,
-                          "representation": "orange",
-                          "text": "{0}{1}"
-                        }
-                      ]
+                      "linkTarget": "CellDetails",
+                      "linkLabel": "Inspect other plans"
                     }
                   }
                 ],
@@ -539,31 +678,159 @@
                     "label": "Subscription"
                   },
                   {
-                    "columnId": "Plan",
-                    "label": "Plan"
+                    "columnId": "CloudPosture",
+                    "label": "CSPM"
                   },
                   {
-                    "columnId": "Status",
-                    "label": "Plan status"
+                    "columnId": "VirtualMachines",
+                    "label": "Servers"
                   },
                   {
-                    "columnId": "PricingTier",
-                    "label": "Pricing tier"
+                    "columnId": "StorageAccounts",
+                    "label": "Storage"
                   },
                   {
-                    "columnId": "SubPlan",
-                    "label": "Subplan"
+                    "columnId": "SqlServers",
+                    "label": "SQL databases"
                   },
                   {
-                    "columnId": "ResourceCoverage",
-                    "label": "Reported resource coverage"
+                    "columnId": "SqlServerVirtualMachines",
+                    "label": "SQL on machines"
+                  },
+                  {
+                    "columnId": "AppServices",
+                    "label": "App Service"
+                  },
+                  {
+                    "columnId": "KeyVaults",
+                    "label": "Key Vault"
+                  },
+                  {
+                    "columnId": "Arm",
+                    "label": "Resource Manager"
+                  },
+                  {
+                    "columnId": "OtherPlans",
+                    "label": "Other reported plans"
                   }
                 ]
               }
-            },
-            "name": "all_defender_plan_configurations",
-            "styleSettings": {
-              "showBorder": true
+            }
+          },
+          {
+            "type": 12,
+            "name": "all_plan_detail_group",
+            "content": {
+              "version": "NotebookGroup/1.0",
+              "groupType": "editable",
+              "title": "Show plan details by workload",
+              "loadType": "explicit",
+              "items": [
+                {
+                  "type": 3,
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "title": "Plan details by workload",
+                    "query": "securityresources\n| where type =~ \"microsoft.security/pricings\"\n| where id =~ strcat(\"/subscriptions/\", subscriptionId, \"/providers/Microsoft.Security/pricings/\", name)\n| extend PricingTier = tostring(properties.pricingTier), SubPlan = tostring(properties.subPlan)\n| extend Status = case(PricingTier =~ \"Standard\", \"Enabled\", PricingTier =~ \"Free\", \"Disabled\", \"Not reported\")\n| extend planOrder = iff(name =~ \"CloudPosture\", 0, 1)\n| order by planOrder asc, name asc, subscriptionId asc\n| project subscriptionId, Plan = name, Status, PricingTier, SubPlan, ResourceCoverage = tostring(properties.resourcesCoverageStatus)",
+                    "size": 1,
+                    "queryType": 1,
+                    "resourceType": "microsoft.resourcegraph/resources",
+                    "crossComponentResources": [
+                      "{subscriptions}"
+                    ],
+                    "visualization": "table",
+                    "noDataMessage": "No subscription-level pricing configurations were returned. Check scope, access, and Resource Graph availability; missing data is not disabled or healthy.",
+                    "gridSettings": {
+                      "filter": true,
+                      "rowLimit": 1000,
+                      "formatters": [
+                        {
+                          "columnMatch": "subscriptionId",
+                          "formatter": 15,
+                          "formatOptions": {
+                            "showIcon": true
+                          }
+                        },
+                        {
+                          "columnMatch": "Status",
+                          "formatter": 18,
+                          "formatOptions": {
+                            "thresholdsOptions": "colors",
+                            "thresholdsGrid": [
+                              {
+                                "operator": "==",
+                                "thresholdValue": "Enabled",
+                                "representation": "green",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "Disabled",
+                                "representation": "redBright",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "Plan disabled",
+                                "representation": "redBright",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "Operation failed",
+                                "representation": "redBright",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "Conflicting",
+                                "representation": "redBright",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "Default",
+                                "thresholdValue": null,
+                                "representation": "orange",
+                                "text": "{0}{1}"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "labelSettings": [
+                        {
+                          "columnId": "subscriptionId",
+                          "label": "Subscription"
+                        },
+                        {
+                          "columnId": "Plan",
+                          "label": "Plan"
+                        },
+                        {
+                          "columnId": "Status",
+                          "label": "Plan status"
+                        },
+                        {
+                          "columnId": "PricingTier",
+                          "label": "Pricing tier"
+                        },
+                        {
+                          "columnId": "SubPlan",
+                          "label": "Subplan"
+                        },
+                        {
+                          "columnId": "ResourceCoverage",
+                          "label": "Reported resource coverage"
+                        }
+                      ]
+                    }
+                  },
+                  "name": "all_defender_plan_configurations",
+                  "styleSettings": {
+                    "showBorder": true
+                  }
+                }
+              ]
             }
           }
         ]
@@ -576,15 +843,42 @@
     },
     {
       "type": 1,
+      "name": "settings_monitoring_guidance_heading",
       "content": {
-        "json": "## Settings & monitoring\nEach component has its own compact status table. Read left to right across the first row, then the second row, to follow the Defender CSPM Settings page. The panels read **CloudPosture only**; shared extensions on other plans do not change the CSPM toggle shown here.\n\n**Green:** enabled. **Red:** disabled, failed, or conflicting. **Amber:** missing, unknown, or a non-successful operation. A missing plan is **Plan not reported**, not disabled. **CIEM** means Cloud Infrastructure and Entitlements Management. Use **Show advanced extension diagnostics** below for exclusions, raw configuration, and operation details.\n\nEach panel displays up to 1,000 selected Azure subscriptions; narrow the selection if needed. Configuration is not proof of scanning coverage or absence of risk. API sensitive-data insights also require **Sensitive data discovery**; full **Serverless containers** features require **Registry access**. Some initial discovery takes up to 24 hours. Review the [current feature requirements and cloud support](https://learn.microsoft.com/azure/defender-for-cloud/tutorial-enable-cspm-plan#enable-the-components-of-the-defender-cspm-plan)."
+        "json": "## Settings & monitoring"
       },
       "conditionalVisibility": {
         "parameterName": "tab",
         "comparison": "isEqualTo",
         "value": "main"
+      }
+    },
+    {
+      "type": 12,
+      "name": "settings_monitoring_guidance_information",
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "Each component has its own compact status table. Read left to right across the first row, then the second row, to follow the Defender CSPM Settings page. The panels read **CloudPosture only**; shared extensions on other plans do not change the CSPM toggle shown here.\n\n**Green:** enabled. **Red:** disabled, failed, or conflicting. **Amber:** missing, unknown, or a non-successful operation. A missing plan is **Plan not reported**, not disabled. **CIEM** means Cloud Infrastructure and Entitlements Management. Use **Show advanced extension diagnostics** below for exclusions, raw configuration, and operation details.\n\nEach panel displays up to 1,000 selected Azure subscriptions; narrow the selection if needed. Configuration is not proof of scanning coverage or absence of risk. API sensitive-data insights also require **Sensitive data discovery**; full **Serverless containers** features require **Registry access**. Some initial discovery takes up to 24 hours. Review the [current feature requirements and cloud support](https://learn.microsoft.com/azure/defender-for-cloud/tutorial-enable-cspm-plan#enable-the-components-of-the-defender-cspm-plan)."
+            },
+            "conditionalVisibility": {
+              "parameterName": "tab",
+              "comparison": "isEqualTo",
+              "value": "main"
+            },
+            "name": "settings_monitoring_guidance"
+          }
+        ]
       },
-      "name": "settings_monitoring_guidance"
+      "conditionalVisibility": {
+        "parameterName": "ShowAdditionalInformation",
+        "comparison": "isEqualTo",
+        "value": "On"
+      }
     },
     {
       "type": 3,
@@ -1370,15 +1664,42 @@
           },
           {
             "type": 1,
+            "name": "extension_inventory_guidance_heading",
             "content": {
-              "json": "### Reported extensions across Defender plans\nThe compact inventory shows each returned extension's source plan, tier and raw enablement. Select **Inspect reported extension** to open its complete reported JSON, including any additional settings or operation result. **Export to CSV** includes the optional diagnostic columns and source pricing resource ID.\n\n**Why optional fields can be absent:** the pricing API does not require every plan to have a subplan, every extension to have additional settings, or read responses to contain an enablement operation result. These are not scanning-health fields. The inventory labels absent optional fields explicitly rather than repeating \"Not reported\" across the visible grid. It does not invent a subplan or treat an absent operation result as success. Empty objects (`{}`), arrays (`[]`) and false values remain intact. Missing raw enablement is still **Not reported**.\n\nOnly fields actually returned by Resource Graph are available here. Compare the source pricing resource with [Pricings - Get](https://learn.microsoft.com/rest/api/defenderforcloud/pricings/get) and **Environment settings** in Defender for Cloud when investigating missing information; neither this query nor an absent field proves effective coverage. A True value on a Free plan does not establish paid coverage. Plans with no extensions remain visible. At most 1,000 inventory rows are returned; narrow subscriptions before exporting. Excel cells have a 32,767-character limit."
+              "json": "### Reported extensions across Defender plans"
             },
             "conditionalVisibility": {
               "parameterName": "ShowExtensionDiagnostics",
               "comparison": "isEqualTo",
               "value": "true"
+            }
+          },
+          {
+            "type": 12,
+            "name": "extension_inventory_guidance_information",
+            "content": {
+              "version": "NotebookGroup/1.0",
+              "groupType": "editable",
+              "items": [
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "The compact inventory shows each returned extension's source plan, tier and raw enablement. Select **Inspect reported extension** to open its complete reported JSON, including any additional settings or operation result. **Export to CSV** includes the optional diagnostic columns and source pricing resource ID.\n\n**Why optional fields can be absent:** the pricing API does not require every plan to have a subplan, every extension to have additional settings, or read responses to contain an enablement operation result. These are not scanning-health fields. The inventory labels absent optional fields explicitly rather than repeating \"Not reported\" across the visible grid. It does not invent a subplan or treat an absent operation result as success. Empty objects (`{}`), arrays (`[]`) and false values remain intact. Missing raw enablement is still **Not reported**.\n\nOnly fields actually returned by Resource Graph are available here. Compare the source pricing resource with [Pricings - Get](https://learn.microsoft.com/rest/api/defenderforcloud/pricings/get) and **Environment settings** in Defender for Cloud when investigating missing information; neither this query nor an absent field proves effective coverage. A True value on a Free plan does not establish paid coverage. Plans with no extensions remain visible. At most 1,000 inventory rows are returned; narrow subscriptions before exporting. Excel cells have a 32,767-character limit."
+                  },
+                  "conditionalVisibility": {
+                    "parameterName": "ShowExtensionDiagnostics",
+                    "comparison": "isEqualTo",
+                    "value": "true"
+                  },
+                  "name": "extension_inventory_guidance"
+                }
+              ]
             },
-            "name": "extension_inventory_guidance"
+            "conditionalVisibility": {
+              "parameterName": "ShowAdditionalInformation",
+              "comparison": "isEqualTo",
+              "value": "On"
+            }
           },
           {
             "type": 3,
@@ -1555,55 +1876,54 @@
       }
     },
     {
+      "type": 12,
+      "name": "attack_path_entities_guidance_information",
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "name": "attack_path_entities_guidance",
+            "content": {
+              "json": "**Entity types:** Counts are distinct reported name/type pairs across attack-path instances, not necessarily distinct resources. Select a type card to list its reported entities and related attack paths. Names and types come from Defender; unrecognized types retain their reported names."
+            },
+            "conditionalVisibility": {
+              "parameterName": "tab",
+              "comparison": "isEqualTo",
+              "value": "attackpath"
+            }
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "ShowAdditionalInformation",
+        "comparison": "isEqualTo",
+        "value": "On"
+      }
+    },
+    {
       "type": 3,
+      "name": "attack_path_entity_type_chart",
       "content": {
         "version": "KqlItem/1.0",
-        "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\"\n| mv-expand properties.graphComponent.entities\n| extend nodeName = tostring(properties_graphComponent_entities.entityName),\n    nodeType = coalesce(tostring(properties_graphComponent_entities.entityType), \"Not reported\")\n| distinct nodeName, nodeType\n| summarize EntityNameTypePairs = count() by nodeType\n| order by EntityNameTypePairs desc, nodeType asc",
+        "title": "Reported entity names by type",
+        "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\"\n| mv-expand properties.graphComponent.entities\n| extend nodeName = tostring(properties_graphComponent_entities.entityName),\n    nodeType = coalesce(tostring(properties_graphComponent_entities.entityType), \"Not reported\")\n| distinct nodeName, nodeType\n| summarize EntityNameTypePairs = count() by nodeType\n| order by EntityNameTypePairs desc, nodeType asc\n| extend EntityType = case(nodeType =~ \"microsoft.storage/storageaccounts\", \"Storage accounts\",\n    nodeType =~ \"microsoft.compute/virtualmachines\", \"Virtual machines\", nodeType =~ \"IP address\", \"IP addresses\",\n    nodeType =~ \"microsoft.sql/servers\", \"SQL servers\", nodeType =~ \"microsoft.keyvault/vaults\", \"Key vaults\",\n    nodeType =~ \"microsoft.containerservice/managedclusters\", \"Kubernetes clusters\", nodeType)\n| project EntityType, EntityNameTypePairs",
         "size": 1,
-        "title": "Reported entity types in attack paths",
         "queryType": 1,
         "resourceType": "microsoft.resourcegraph/resources",
         "crossComponentResources": [
           "{subscriptions}"
         ],
-        "visualization": "table",
-        "gridSettings": {
-          "filter": true,
-          "formatters": [
-            {
-              "columnMatch": "nodeType",
-              "formatter": 1,
-              "formatOptions": {
-                "customColumnWidthSetting": "65%"
-              }
-            },
-            {
-              "columnMatch": "EntityNameTypePairs",
-              "formatter": 8,
-              "formatOptions": {
-                "palette": "blue",
-                "customColumnWidthSetting": "35%"
-              },
-              "numberFormat": {
-                "unit": 0,
-                "options": {
-                  "style": "decimal",
-                  "useGrouping": true,
-                  "maximumFractionDigits": 0
-                }
-              }
-            }
+        "visualization": "barchart",
+        "noDataMessage": "No attack-path entities were reported for the selected subscriptions.",
+        "chartSettings": {
+          "xAxis": "EntityType",
+          "yAxis": [
+            "EntityNameTypePairs"
           ],
-          "labelSettings": [
-            {
-              "columnId": "nodeType",
-              "label": "Entity type"
-            },
-            {
-              "columnId": "EntityNameTypePairs",
-              "label": "Distinct name/type pairs"
-            }
-          ]
+          "showLegend": false,
+          "showMetrics": true
         }
       },
       "conditionalVisibility": {
@@ -1611,11 +1931,183 @@
         "comparison": "isEqualTo",
         "value": "attackpath"
       },
-      "customWidth": "75",
+      "customWidth": "100"
+    },
+    {
+      "type": 3,
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\"\n| mv-expand properties.graphComponent.entities\n| extend nodeName = tostring(properties_graphComponent_entities.entityName),\n    nodeType = coalesce(tostring(properties_graphComponent_entities.entityType), \"Not reported\")\n| distinct nodeName, nodeType\n| summarize EntityNameTypePairs = count() by nodeType\n| order by EntityNameTypePairs desc, nodeType asc\n| extend EntityType = case(nodeType =~ \"microsoft.storage/storageaccounts\", \"Storage accounts\",\n    nodeType =~ \"microsoft.compute/virtualmachines\", \"Virtual machines\", nodeType =~ \"IP address\", \"IP addresses\",\n    nodeType =~ \"microsoft.sql/servers\", \"SQL servers\", nodeType =~ \"microsoft.keyvault/vaults\", \"Key vaults\",\n    nodeType =~ \"microsoft.containerservice/managedclusters\", \"Kubernetes clusters\", nodeType)",
+        "size": 1,
+        "title": "Entity types - select one",
+        "queryType": 1,
+        "resourceType": "microsoft.resourcegraph/resources",
+        "crossComponentResources": [
+          "{subscriptions}"
+        ],
+        "visualization": "tiles",
+        "exportFieldName": "nodeType",
+        "exportParameterName": "SelectedEntityType",
+        "exportDefaultValue": "",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "EntityType",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "EntityNameTypePairs",
+            "formatter": 12,
+            "numberFormat": {
+              "unit": 0,
+              "options": {
+                "style": "decimal",
+                "useGrouping": true,
+                "maximumFractionDigits": 0
+              }
+            }
+          },
+          "showBorder": true,
+          "size": "auto"
+        }
+      },
+      "conditionalVisibility": {
+        "parameterName": "tab",
+        "comparison": "isEqualTo",
+        "value": "attackpath"
+      },
+      "customWidth": "100",
       "name": "attack_path_resource_type",
       "styleSettings": {
         "showBorder": true
       }
+    },
+    {
+      "type": 11,
+      "name": "clear_entity_type",
+      "content": {
+        "version": "LinkItem/1.0",
+        "style": "toolbar",
+        "links": [
+          {
+            "id": "1c6b8bae-e9d7-44e1-a749-8c75e8b0e6ae",
+            "cellValue": "SelectedEntityType",
+            "linkTarget": "parameter",
+            "linkLabel": "Clear entity type",
+            "subTarget": "",
+            "style": "link"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "tab",
+        "comparison": "isEqualTo",
+        "value": "attackpath"
+      }
+    },
+    {
+      "type": 12,
+      "name": "attack_path_entity_details",
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "name": "attack_path_entity_selection_prompt",
+            "conditionalVisibility": {
+              "parameterName": "SelectedEntityType",
+              "comparison": "isEqualTo",
+              "value": ""
+            },
+            "content": {
+              "json": "Select an **entity type** card above to list reported names and their related attack paths."
+            }
+          },
+          {
+            "type": 12,
+            "name": "attack_path_entity_list_guidance_information",
+            "content": {
+              "version": "NotebookGroup/1.0",
+              "groupType": "editable",
+              "items": [
+                {
+                  "type": 1,
+                  "name": "attack_path_entity_list_guidance",
+                  "conditionalVisibility": {
+                    "parameterName": "SelectedEntityType",
+                    "comparison": "isNotEqualTo",
+                    "value": ""
+                  },
+                  "content": {
+                    "json": "Each row is a reported entity name and related attack-path instance. Use **Open attack path** when available to investigate it in Defender for Cloud. Search filters only the first 250 rows; narrow subscriptions to inspect other rows. A reported name is not proof of a unique Azure resource."
+                  }
+                }
+              ]
+            },
+            "conditionalVisibility": {
+              "parameterName": "ShowAdditionalInformation",
+              "comparison": "isEqualTo",
+              "value": "On"
+            }
+          },
+          {
+            "type": 3,
+            "name": "attack_path_entities",
+            "conditionalVisibility": {
+              "parameterName": "SelectedEntityType",
+              "comparison": "isNotEqualTo",
+              "value": ""
+            },
+            "content": {
+              "version": "KqlItem/1.0",
+              "title": "Reported entities and related attack paths - first 250",
+              "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\"\n| extend PathId = name, PathType = tostring(properties.attackPathType), PathName = tostring(properties.displayName)\n| mv-expand properties.graphComponent.entities\n| extend EntityName = coalesce(tostring(properties_graphComponent_entities.entityName), \"Not reported\"),\n    nodeType = coalesce(tostring(properties_graphComponent_entities.entityType), \"Not reported\")\n| where nodeType == \"{SelectedEntityType:escape}\"\n| distinct EntityName, nodeType, PathId, PathType, PathName\n| order by EntityName asc, PathId asc\n| take 250\n| extend PathUrl = iff(isnotempty(PathType) and isnotempty(PathId),\n    strcat(\"https://portal.azure.com/#view/Microsoft_Azure_Security/AttackPathType.ReactView/attackPathType/\", url_encode(PathType), \"/attackPathTypeName/\", url_encode(PathName), \"/attackPathId/\", url_encode(PathId)), \"\")\n| project EntityName, PathName, PathUrl",
+              "size": 1,
+              "queryType": 1,
+              "resourceType": "microsoft.resourcegraph/resources",
+              "crossComponentResources": [
+                "{subscriptions}"
+              ],
+              "visualization": "table",
+              "noDataMessage": "No reported entities matched this type in the selected subscriptions.",
+              "gridSettings": {
+                "filter": true,
+                "rowLimit": 250,
+                "formatters": [
+                  {
+                    "columnMatch": "PathUrl",
+                    "formatter": 7,
+                    "formatOptions": {
+                      "linkTarget": "Url",
+                      "linkLabel": "Open attack path"
+                    }
+                  }
+                ],
+                "labelSettings": [
+                  {
+                    "columnId": "EntityName",
+                    "label": "Reported entity name"
+                  },
+                  {
+                    "columnId": "PathName",
+                    "label": "Attack path type"
+                  },
+                  {
+                    "columnId": "PathUrl",
+                    "label": "Action"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "tab",
+        "comparison": "isEqualTo",
+        "value": "attackpath"
+      },
+      "customWidth": "100"
     },
     {
       "type": 3,
@@ -1623,7 +2115,7 @@
         "version": "KqlItem/1.0",
         "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\"\n| extend GroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name)),\n    riskLevelText = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel)),\n    hasRiskCategories = isnotnull(properties.riskCategories),\n    mapVersion = iff(tostring(properties.attackPathVersion) =~ \"V2\", \"v2\", \"v1\")\n| where mapVersion == \"v2\" or hasRiskCategories\n| extend RiskRank = case(riskLevelText =~ \"Critical\", 4, riskLevelText =~ \"High\", 3,\n    riskLevelText =~ \"Medium\", 2, riskLevelText =~ \"Low\", 1, 0)\n| summarize RiskRank = max(RiskRank) by GroupId\n| where RiskRank > 0\n| extend RiskLevel = case(RiskRank == 4, \"Critical\", RiskRank == 3, \"High\", RiskRank == 2, \"Medium\", \"Low\")\n| summarize AttackPaths = count() by RiskLevel\n| extend RiskOrder = case(RiskLevel == \"Critical\", 0, RiskLevel == \"High\", 1, RiskLevel == \"Medium\", 2, 3)\n| order by RiskOrder asc\n| project RiskLevel, AttackPaths",
         "size": 4,
-        "title": "Risk Level Categories",
+        "title": "Risk categories - select one to filter attack paths",
         "queryType": 1,
         "resourceType": "microsoft.resourcegraph/resources",
         "crossComponentResources": [
@@ -1651,7 +2143,10 @@
             }
           },
           "showBorder": true
-        }
+        },
+        "exportFieldName": "RiskLevel",
+        "exportParameterName": "SelectedAttackRisk",
+        "exportDefaultValue": "All"
       },
       "conditionalVisibility": {
         "parameterName": "tab",
@@ -1663,6 +2158,56 @@
       "styleSettings": {
         "showBorder": true
       }
+    },
+    {
+      "type": 12,
+      "name": "attack_path_risk_filter_guidance_information",
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "name": "attack_path_risk_filter_guidance",
+            "content": {
+              "json": "Select a risk card to filter the attack-path type and instance lists below. A group uses its highest eligible reported risk; type cards count reported instances, so their counts can differ from the grouped risk totals. Use **Show all risk categories** to clear the risk filter. Select a type or instance card to investigate it; click the same card again to clear that selection. If changing risk hides a selected type, clear the risk filter to find and deselect it."
+            },
+            "conditionalVisibility": {
+              "parameterName": "tab",
+              "comparison": "isEqualTo",
+              "value": "attackpath"
+            }
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "ShowAdditionalInformation",
+        "comparison": "isEqualTo",
+        "value": "On"
+      }
+    },
+    {
+      "type": 11,
+      "content": {
+        "version": "LinkItem/1.0",
+        "style": "toolbar",
+        "links": [
+          {
+            "id": "3de8b694-5efa-4ee2-bdd4-72c66b4b01ae",
+            "cellValue": "SelectedAttackRisk",
+            "linkTarget": "parameter",
+            "linkLabel": "Show all risk categories",
+            "subTarget": "All",
+            "style": "link"
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "tab",
+        "comparison": "isEqualTo",
+        "value": "attackpath"
+      },
+      "name": "clear_attack_path_risk"
     },
     {
       "type": 9,
@@ -1694,7 +2239,7 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\"\n| extend Attack_Path = coalesce(tostring(properties.displayName), \"Not reported\"),\n    riskCategories = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel))\n| where isempty(\"{AttackPathSearch:escape}\") or Attack_Path contains \"{AttackPathSearch:escape}\"\n| summarize Path_Count = count(), Critical = countif(riskCategories =~ \"Critical\"),\n    High = countif(riskCategories =~ \"High\"), Medium = countif(riskCategories =~ \"Medium\"),\n    Low = countif(riskCategories =~ \"Low\"), Other = countif(riskCategories !in~ (\"Critical\", \"High\", \"Medium\", \"Low\")) by Attack_Path\n| order by Path_Count desc, Attack_Path asc\n| extend Summary = strcat(\"Critical: \", tostring(Critical), \" | High: \", tostring(High), \" | Medium: \", tostring(Medium),\n    \" | Low: \", tostring(Low), \" | Other or unreported: \", tostring(Other))",
+        "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\"\n| extend PathGroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name))\n| join kind=inner (\n    securityresources\n    | where type =~ \"microsoft.security/attackpaths\"\n    | extend GroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name)),\n        riskLevelText = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel)),\n        eligible = tostring(properties.attackPathVersion) =~ \"V2\" or isnotnull(properties.riskCategories)\n    | extend RiskRank = iff(eligible, case(riskLevelText =~ \"Critical\", 4, riskLevelText =~ \"High\", 3,\n        riskLevelText =~ \"Medium\", 2, riskLevelText =~ \"Low\", 1, 0), 0)\n    | summarize GroupRank = max(RiskRank) by GroupId\n    | extend GroupRisk = case(GroupRank == 4, \"Critical\", GroupRank == 3, \"High\", GroupRank == 2, \"Medium\", GroupRank == 1, \"Low\", \"Other\")\n) on $left.PathGroupId == $right.GroupId\n| where \"{SelectedAttackRisk:escape}\" == \"All\" or GroupRisk =~ \"{SelectedAttackRisk:escape}\"\n| extend Attack_Path = coalesce(tostring(properties.displayName), \"Not reported\"),\n    riskCategories = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel))\n| where isempty(\"{AttackPathSearch:escape}\") or Attack_Path contains \"{AttackPathSearch:escape}\"\n| summarize Path_Count = count(), Critical = countif(riskCategories =~ \"Critical\"),\n    High = countif(riskCategories =~ \"High\"), Medium = countif(riskCategories =~ \"Medium\"),\n    Low = countif(riskCategories =~ \"Low\"), Other = countif(riskCategories !in~ (\"Critical\", \"High\", \"Medium\", \"Low\")) by Attack_Path\n| order by Path_Count desc, Attack_Path asc\n| extend Summary = strcat(\"Critical: \", tostring(Critical), \" | High: \", tostring(High), \" | Medium: \", tostring(Medium),\n    \" | Low: \", tostring(Low), \" | Other or unreported: \", tostring(Other))",
         "size": 0,
         "title": "Attack-path types - select one (reported instances)",
         "exportFieldName": "Attack_Path",
@@ -1745,7 +2290,7 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\"\n| extend Attack_Path = coalesce(tostring(properties.displayName), \"Not reported\")\n| where isempty(\"{AttackPathSearch:escape}\") or Attack_Path contains \"{AttackPathSearch:escape}\"\n| where \"{Attack_Path:escape}\" == \"All\" or Attack_Path == \"{Attack_Path:escape}\"\n| project Attack_Path, apId = name, description = coalesce(tostring(properties.description), \"No description reported\")\n| order by Attack_Path asc, apId asc\n| extend Instance = strcat(\"Instance: \", apId)",
+        "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\"\n| extend PathGroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name))\n| join kind=inner (\n    securityresources\n    | where type =~ \"microsoft.security/attackpaths\"\n    | extend GroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name)),\n        riskLevelText = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel)),\n        eligible = tostring(properties.attackPathVersion) =~ \"V2\" or isnotnull(properties.riskCategories)\n    | extend RiskRank = iff(eligible, case(riskLevelText =~ \"Critical\", 4, riskLevelText =~ \"High\", 3,\n        riskLevelText =~ \"Medium\", 2, riskLevelText =~ \"Low\", 1, 0), 0)\n    | summarize GroupRank = max(RiskRank) by GroupId\n    | extend GroupRisk = case(GroupRank == 4, \"Critical\", GroupRank == 3, \"High\", GroupRank == 2, \"Medium\", GroupRank == 1, \"Low\", \"Other\")\n) on $left.PathGroupId == $right.GroupId\n| where \"{SelectedAttackRisk:escape}\" == \"All\" or GroupRisk =~ \"{SelectedAttackRisk:escape}\"\n| extend Attack_Path = coalesce(tostring(properties.displayName), \"Not reported\")\n| where isempty(\"{AttackPathSearch:escape}\") or Attack_Path contains \"{AttackPathSearch:escape}\"\n| where \"{Attack_Path:escape}\" == \"All\" or Attack_Path == \"{Attack_Path:escape}\"\n| project Attack_Path, apId = name, description = coalesce(tostring(properties.description), \"No description reported\")\n| order by Attack_Path asc, apId asc\n| extend Instance = strcat(\"Instance: \", apId)",
         "size": 0,
         "title": "Attack-path instances - select one",
         "exportFieldName": "apId",
@@ -1786,37 +2331,6 @@
       }
     },
     {
-      "type": 11,
-      "content": {
-        "version": "LinkItem/1.0",
-        "style": "toolbar",
-        "links": [
-          {
-            "id": "8ec01cce-dc20-4bbb-8eb0-402e82b716ed",
-            "cellValue": "Attack_Path",
-            "linkTarget": "parameter",
-            "linkLabel": "Show all attack-path types",
-            "subTarget": "All",
-            "style": "link"
-          },
-          {
-            "id": "a44254d5-cb38-4d29-8592-cf6031cb529e",
-            "cellValue": "apId",
-            "linkTarget": "parameter",
-            "linkLabel": "Clear selected attack path",
-            "subTarget": "",
-            "style": "link"
-          }
-        ]
-      },
-      "conditionalVisibility": {
-        "parameterName": "tab",
-        "comparison": "isEqualTo",
-        "value": "attackpath"
-      },
-      "name": "clear_attack_path_selections"
-    },
-    {
       "type": 12,
       "name": "attack_path_resources_panel",
       "content": {
@@ -1841,7 +2355,7 @@
             "content": {
               "version": "KqlItem/1.0",
               "title": "Selected attack path",
-              "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\" and name == \"{apId:escape}\"\n| extend Attack_Path = coalesce(tostring(properties.displayName), \"Not reported\")\n| where \"{Attack_Path:escape}\" == \"All\" or Attack_Path == \"{Attack_Path:escape}\"\n| where isempty(\"{AttackPathSearch:escape}\") or Attack_Path contains \"{AttackPathSearch:escape}\"\n| project Attack_Path, Description = tostring(properties.description),\n    Url = strcat(\"https://portal.azure.com/#view/Microsoft_Azure_Security/AttackPathType.ReactView/attackPathType/\",\n        tostring(properties.attackPathType), \"/attackPathTypeName/\", tostring(properties.displayName), \"/attackPathId/\", name)\n| take 1",
+              "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\" and name == \"{apId:escape}\"\n| extend PathGroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name))\n| join kind=inner (\n    securityresources\n    | where type =~ \"microsoft.security/attackpaths\"\n    | extend GroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name)),\n        riskLevelText = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel)),\n        eligible = tostring(properties.attackPathVersion) =~ \"V2\" or isnotnull(properties.riskCategories)\n    | extend RiskRank = iff(eligible, case(riskLevelText =~ \"Critical\", 4, riskLevelText =~ \"High\", 3,\n        riskLevelText =~ \"Medium\", 2, riskLevelText =~ \"Low\", 1, 0), 0)\n    | summarize GroupRank = max(RiskRank) by GroupId\n    | extend GroupRisk = case(GroupRank == 4, \"Critical\", GroupRank == 3, \"High\", GroupRank == 2, \"Medium\", GroupRank == 1, \"Low\", \"Other\")\n) on $left.PathGroupId == $right.GroupId\n| where \"{SelectedAttackRisk:escape}\" == \"All\" or GroupRisk =~ \"{SelectedAttackRisk:escape}\"\n| extend Attack_Path = coalesce(tostring(properties.displayName), \"Not reported\")\n| where \"{Attack_Path:escape}\" == \"All\" or Attack_Path == \"{Attack_Path:escape}\"\n| where isempty(\"{AttackPathSearch:escape}\") or Attack_Path contains \"{AttackPathSearch:escape}\"\n| project Attack_Path, Description = tostring(properties.description),\n    Url = strcat(\"https://portal.azure.com/#view/Microsoft_Azure_Security/AttackPathType.ReactView/attackPathType/\",\n        tostring(properties.attackPathType), \"/attackPathTypeName/\", tostring(properties.displayName), \"/attackPathId/\", name)\n| take 1",
               "size": 1,
               "queryType": 1,
               "resourceType": "microsoft.resourcegraph/resources",
@@ -1873,9 +2387,9 @@
             "type": 3,
             "content": {
               "version": "KqlItem/1.0",
-              "query": "securityresources\r\n| where type == \"microsoft.security/attackpaths\"\n| where (\"{Attack_Path:escape}\" == \"All\" or tostring(properties.displayName) == \"{Attack_Path:escape}\")\n| where isempty(\"{AttackPathSearch:escape}\") or tostring(properties.displayName) contains \"{AttackPathSearch:escape}\"\r\n| mv-expand properties.graphComponent.entities\r\n| extend    apName = name, \r\n                nodeName = tostring(properties_graphComponent_entities.entityName),\r\n                nodeId = tostring(properties_graphComponent_entities.entityInternalId),\r\n                nodeType = tostring(properties_graphComponent_entities.entityType)\r\n| where apName == \"{apId:escape}\"\r\n| distinct nodeType, nodeName, nodeId\r\n| join kind=leftouter (\r\nsecurityresources\r\n| where type =~ \"microsoft.security/locations/alerts\"\r\n| extend affectedResourceId = extract('\"AzureResourceId\"\\\\s*:\\\\s*\"([^\"]*)\"', 1, tostring(properties.ResourceIdentifiers))\r\n| extend Details = parse_json(properties)\r\n| extend Status = Details.[\"Status\"]\r\n| where Status == \"Active\"\r\n| extend splitAffectedResourceId = split(affectedResourceId, \"/\")\r\n| extend resourceNameIndex = iff(array_length(splitAffectedResourceId) > 1, array_length(splitAffectedResourceId) - 1, 0)\r\n| extend affectedResourceName = splitAffectedResourceId[resourceNameIndex]\r\n| summarize alerts = count() by nodeName=tostring(affectedResourceName)\r\n) on nodeName\r\n| project nodeType, nodeName, nodeId, alerts = iff(isnull(alerts), \"0\", tostring(alerts))",
+              "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\" and name == \"{apId:escape}\"\n| extend PathGroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name))\n| join kind=inner (\n    securityresources\n    | where type =~ \"microsoft.security/attackpaths\"\n    | extend GroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name)),\n        riskLevelText = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel)),\n        eligible = tostring(properties.attackPathVersion) =~ \"V2\" or isnotnull(properties.riskCategories)\n    | extend RiskRank = iff(eligible, case(riskLevelText =~ \"Critical\", 4, riskLevelText =~ \"High\", 3,\n        riskLevelText =~ \"Medium\", 2, riskLevelText =~ \"Low\", 1, 0), 0)\n    | summarize GroupRank = max(RiskRank) by GroupId\n    | extend GroupRisk = case(GroupRank == 4, \"Critical\", GroupRank == 3, \"High\", GroupRank == 2, \"Medium\", GroupRank == 1, \"Low\", \"Other\")\n) on $left.PathGroupId == $right.GroupId\n| where \"{SelectedAttackRisk:escape}\" == \"All\" or GroupRisk =~ \"{SelectedAttackRisk:escape}\"\n| extend Attack_Path = coalesce(tostring(properties.displayName), \"Not reported\")\n| where \"{Attack_Path:escape}\" == \"All\" or Attack_Path == \"{Attack_Path:escape}\"\n| where isempty(\"{AttackPathSearch:escape}\") or Attack_Path contains \"{AttackPathSearch:escape}\"\n\n| mv-expand Entity = properties.graphComponent.entities\n| extend EntityName = coalesce(tostring(Entity.entityName), \"Name not reported\"),\n    EntityType = coalesce(tostring(Entity.entityType), \"Type not reported\"),\n    EntityInternalId = tostring(Entity.entityInternalId)\n| extend ResourceId = case(\n    tostring(Entity.resourceId) startswith \"/subscriptions/\", tostring(Entity.resourceId),\n    tostring(Entity.entityResourceId) startswith \"/subscriptions/\", tostring(Entity.entityResourceId),\n    tostring(Entity.entityId) startswith \"/subscriptions/\", tostring(Entity.entityId),\n    EntityInternalId startswith \"/subscriptions/\", EntityInternalId, \"\")\n| extend EntityJson = tostring(Entity)\n| distinct name, EntityName, EntityType, EntityInternalId, ResourceId, EntityJson\n| project EntityType, EntityName, ResourceId, EntityJson\n| order by EntityType asc, EntityName asc",
               "size": 0,
-              "title": "Affected Resources",
+              "title": "Path entities and resource links",
               "queryType": 1,
               "resourceType": "microsoft.resourcegraph/resources",
               "crossComponentResources": [
@@ -1883,39 +2397,42 @@
               ],
               "visualization": "table",
               "gridSettings": {
+                "filter": true,
+                "rowLimit": 1000,
                 "formatters": [
                   {
-                    "columnMatch": "nodeType",
-                    "formatter": 16,
+                    "columnMatch": "ResourceId",
+                    "formatter": 13,
                     "formatOptions": {
-                      "showIcon": true,
-                      "customColumnWidthSetting": "47.1429ch"
+                      "linkTarget": "Resource",
+                      "linkLabel": "Open resource"
                     }
                   },
                   {
-                    "columnMatch": "nodeId",
-                    "formatter": 5
-                  },
-                  {
-                    "columnMatch": "alerts",
-                    "formatter": 8,
+                    "columnMatch": "EntityJson",
+                    "formatter": 13,
                     "formatOptions": {
-                      "palette": "greenRed"
+                      "linkTarget": "CellDetails",
+                      "linkLabel": "Inspect entity"
                     }
                   }
                 ],
                 "labelSettings": [
                   {
-                    "columnId": "nodeType",
-                    "label": "Resource Type"
+                    "columnId": "EntityType",
+                    "label": "Entity type"
                   },
                   {
-                    "columnId": "nodeName",
-                    "label": "Resource"
+                    "columnId": "EntityName",
+                    "label": "Entity name"
                   },
                   {
-                    "columnId": "alerts",
-                    "label": "Active Alerts"
+                    "columnId": "ResourceId",
+                    "label": "Azure resource"
+                  },
+                  {
+                    "columnId": "EntityJson",
+                    "label": "Reported entity"
                   }
                 ]
               },
@@ -1929,6 +2446,139 @@
             "name": "attack_path_affected_resources",
             "styleSettings": {
               "showBorder": true
+            },
+            "customWidth": "100"
+          },
+          {
+            "type": 12,
+            "name": "attack_path_entity_guidance_information",
+            "conditionalVisibility": {
+              "parameterName": "ShowAdditionalInformation",
+              "comparison": "isEqualTo",
+              "value": "On"
+            },
+            "content": {
+              "version": "NotebookGroup/1.0",
+              "groupType": "editable",
+              "items": [
+                {
+                  "type": 1,
+                  "name": "attack_path_entity_guidance",
+                  "conditionalVisibility": {
+                    "parameterName": "apId",
+                    "comparison": "isNotEqualTo",
+                    "value": ""
+                  },
+                  "content": {
+                    "json": "Open a reported Azure resource directly in the table, or select its entity card to list active alerts. Alert matching uses the reported Azure resource ID, not a possibly duplicated name. If an ID or alert link is absent, inspect the reported entity or open the attack path in Defender. Alert results are limited to the first 250; search filters those rows only."
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "type": 3,
+            "name": "attack_path_entity_selection",
+            "conditionalVisibility": {
+              "parameterName": "apId",
+              "comparison": "isNotEqualTo",
+              "value": ""
+            },
+            "customWidth": "100",
+            "content": {
+              "version": "KqlItem/1.0",
+              "title": "Path entities - select one to inspect alerts",
+              "size": 0,
+              "query": "securityresources\n| where type =~ \"microsoft.security/attackpaths\" and name == \"{apId:escape}\"\n| extend PathGroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name))\n| join kind=inner (\n    securityresources\n    | where type =~ \"microsoft.security/attackpaths\"\n    | extend GroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name)),\n        riskLevelText = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel)),\n        eligible = tostring(properties.attackPathVersion) =~ \"V2\" or isnotnull(properties.riskCategories)\n    | extend RiskRank = iff(eligible, case(riskLevelText =~ \"Critical\", 4, riskLevelText =~ \"High\", 3,\n        riskLevelText =~ \"Medium\", 2, riskLevelText =~ \"Low\", 1, 0), 0)\n    | summarize GroupRank = max(RiskRank) by GroupId\n    | extend GroupRisk = case(GroupRank == 4, \"Critical\", GroupRank == 3, \"High\", GroupRank == 2, \"Medium\", GroupRank == 1, \"Low\", \"Other\")\n) on $left.PathGroupId == $right.GroupId\n| where \"{SelectedAttackRisk:escape}\" == \"All\" or GroupRisk =~ \"{SelectedAttackRisk:escape}\"\n| extend Attack_Path = coalesce(tostring(properties.displayName), \"Not reported\")\n| where \"{Attack_Path:escape}\" == \"All\" or Attack_Path == \"{Attack_Path:escape}\"\n| where isempty(\"{AttackPathSearch:escape}\") or Attack_Path contains \"{AttackPathSearch:escape}\"\n\n| mv-expand Entity = properties.graphComponent.entities\n| extend EntityName = coalesce(tostring(Entity.entityName), \"Name not reported\"),\n    EntityType = coalesce(tostring(Entity.entityType), \"Type not reported\"),\n    EntityInternalId = tostring(Entity.entityInternalId)\n| extend ResourceId = case(\n    tostring(Entity.resourceId) startswith \"/subscriptions/\", tostring(Entity.resourceId),\n    tostring(Entity.entityResourceId) startswith \"/subscriptions/\", tostring(Entity.entityResourceId),\n    tostring(Entity.entityId) startswith \"/subscriptions/\", tostring(Entity.entityId),\n    EntityInternalId startswith \"/subscriptions/\", EntityInternalId, \"\")\n| extend EntityJson = tostring(Entity)\n| distinct name, EntityName, EntityType, EntityInternalId, ResourceId, EntityJson\n| where isnotempty(EntityInternalId)\n| extend EntitySelection = tostring(pack(\"path\", name, \"entity\", EntityInternalId, \"resource\", ResourceId,\n    \"risk\", \"{SelectedAttackRisk:escape}\", \"type\", \"{Attack_Path:escape}\", \"search\", \"{AttackPathSearch:escape}\"))\n| order by EntityType asc, EntityName asc",
+              "queryType": 1,
+              "resourceType": "microsoft.resourcegraph/resources",
+              "crossComponentResources": [
+                "{subscriptions}"
+              ],
+              "visualization": "tiles",
+              "exportFieldName": "EntitySelection",
+              "exportParameterName": "SelectedAttackEntity",
+              "exportDefaultValue": "",
+              "tileSettings": {
+                "titleContent": {
+                  "columnMatch": "EntityName",
+                  "formatter": 1
+                },
+                "subtitleContent": {
+                  "columnMatch": "EntityType",
+                  "formatter": 1
+                },
+                "showBorder": true,
+                "size": "auto"
+              },
+              "noDataMessage": "No selectable entities were returned for this path and the current filters."
+            }
+          },
+          {
+            "type": 1,
+            "name": "selected_attack_entity_prompt",
+            "conditionalVisibility": {
+              "parameterName": "SelectedAttackEntity",
+              "comparison": "isEqualTo",
+              "value": ""
+            },
+            "content": {
+              "json": "Select a path entity to inspect its active alerts."
+            }
+          },
+          {
+            "type": 3,
+            "name": "selected_attack_entity_alerts",
+            "conditionalVisibility": {
+              "parameterName": "SelectedAttackEntity",
+              "comparison": "isNotEqualTo",
+              "value": ""
+            },
+            "customWidth": "100",
+            "content": {
+              "version": "KqlItem/1.0",
+              "title": "Active alerts for selected Azure resource - first 250",
+              "query": "let selected = parse_json(\"{SelectedAttackEntity:escape}\");\nsecurityresources\n| where type =~ \"microsoft.security/locations/alerts\"\n| where tostring(selected.path) == \"{apId:escape}\"\n    and tostring(selected.risk) == \"{SelectedAttackRisk:escape}\"\n    and tostring(selected.type) == \"{Attack_Path:escape}\"\n    and tostring(selected.[\"search\"]) == \"{AttackPathSearch:escape}\"\n    and isnotempty(tostring(selected.resource))\n| where tostring(properties.Status) =~ \"Active\"\n| mv-expand Identifier = properties.ResourceIdentifiers limit 2000\n| where tostring(Identifier.AzureResourceId) =~ tostring(selected.resource)\n| extend MatchedResourceId = tolower(tostring(Identifier.AzureResourceId))\n| join kind=inner (\n    securityresources\n    | where type =~ \"microsoft.security/attackpaths\"\n    | extend GroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name)),\n        RiskText = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel)),\n        Eligible = tostring(properties.attackPathVersion) =~ \"V2\" or isnotnull(properties.riskCategories)\n    | extend RiskRank = iff(Eligible, case(RiskText =~ \"Critical\", 4, RiskText =~ \"High\", 3,\n        RiskText =~ \"Medium\", 2, RiskText =~ \"Low\", 1, 0), 0)\n    | summarize GroupRank = max(RiskRank), SelectedPaths = make_list_if(properties, name == \"{apId:escape}\", 2000) by GroupId\n    | where array_length(SelectedPaths) > 0\n    | extend GroupRisk = case(GroupRank == 4, \"Critical\", GroupRank == 3, \"High\", GroupRank == 2, \"Medium\", GroupRank == 1, \"Low\", \"Other\")\n    | where \"{SelectedAttackRisk:escape}\" == \"All\" or GroupRisk =~ \"{SelectedAttackRisk:escape}\"\n    | mv-expand SelectedPath = SelectedPaths limit 2000\n    | extend PathType = coalesce(tostring(SelectedPath.displayName), \"Not reported\")\n    | where \"{Attack_Path:escape}\" == \"All\" or PathType == \"{Attack_Path:escape}\"\n    | where isempty(\"{AttackPathSearch:escape}\") or PathType contains \"{AttackPathSearch:escape}\"\n    | mv-expand Entity = SelectedPath.graphComponent.entities limit 2000\n    | where tostring(Entity.entityInternalId) == tostring(selected.entity)\n    | extend EntityInternalId = tostring(Entity.entityInternalId)\n    | extend ResourceId = case(\n        tostring(Entity.resourceId) startswith \"/subscriptions/\", tostring(Entity.resourceId),\n        tostring(Entity.entityResourceId) startswith \"/subscriptions/\", tostring(Entity.entityResourceId),\n        tostring(Entity.entityId) startswith \"/subscriptions/\", tostring(Entity.entityId),\n        EntityInternalId startswith \"/subscriptions/\", EntityInternalId, \"\")\n    | where ResourceId =~ tostring(selected.resource)\n    | project MatchedResourceId = tolower(ResourceId)\n    | distinct MatchedResourceId\n) on MatchedResourceId\n| project AlertId = id, AlertName = coalesce(tostring(properties.AlertDisplayName), \"Name not reported\"),\n    Severity = tostring(properties.Severity), Status = tostring(properties.Status),\n    TimeGenerated = todatetime(properties.TimeGeneratedUtc), AlertUrl = tostring(properties.AlertUri)\n| distinct AlertId, AlertName, Severity, Status, TimeGenerated, AlertUrl\n| order by TimeGenerated desc, AlertId asc\n| take 250",
+              "size": 0,
+              "queryType": 1,
+              "resourceType": "microsoft.resourcegraph/resources",
+              "crossComponentResources": [
+                "{subscriptions}"
+              ],
+              "visualization": "table",
+              "gridSettings": {
+                "filter": true,
+                "rowLimit": 250,
+                "formatters": [
+                  {
+                    "columnMatch": "AlertId",
+                    "formatter": 5
+                  },
+                  {
+                    "columnMatch": "AlertUrl",
+                    "formatter": 13,
+                    "formatOptions": {
+                      "linkTarget": "Url",
+                      "linkLabel": "Open alert"
+                    }
+                  }
+                ],
+                "labelSettings": [
+                  {
+                    "columnId": "AlertName",
+                    "label": "Alert"
+                  },
+                  {
+                    "columnId": "TimeGenerated",
+                    "label": "Generated (UTC)"
+                  },
+                  {
+                    "columnId": "AlertUrl",
+                    "label": "Investigate"
+                  }
+                ]
+              },
+              "noDataMessage": "No matching active alerts were returned. The entity may not report an Azure resource ID, the selection may be stale, or alerts may be outside the selected scope or unavailable to this account."
             }
           }
         ]
@@ -1938,7 +2588,7 @@
         "comparison": "isEqualTo",
         "value": "attackpath"
       },
-      "customWidth": "40"
+      "customWidth": "100"
     },
     {
       "type": 12,
@@ -1963,7 +2613,7 @@
             "type": 3,
             "content": {
               "version": "KqlItem/1.0",
-              "query": "securityresources\r\n| where type == \"microsoft.security/attackpaths\"\n| where (\"{Attack_Path:escape}\" == \"All\" or tostring(properties.displayName) == \"{Attack_Path:escape}\")\n| where isempty(\"{AttackPathSearch:escape}\") or tostring(properties.displayName) contains \"{AttackPathSearch:escape}\"\r\n| where name ==\"{apId:escape}\"\r\n| extend    apDescription= tostring(properties.description),\r\n            apNAme = name\r\n| union (\r\n    securityresources\r\n    | where type == \"microsoft.security/attackpaths\"\n| where (\"{Attack_Path:escape}\" == \"All\" or tostring(properties.displayName) == \"{Attack_Path:escape}\")\n| where isempty(\"{AttackPathSearch:escape}\") or tostring(properties.displayName) contains \"{AttackPathSearch:escape}\"\r\n    | where name ==\"{apId:escape}\"\r\n    | mv-expand properties.graphComponent.entities\r\n    | extend    apNAme = name, \r\n                nodeName = tostring(properties_graphComponent_entities.entityName),\r\n                nodeId = tostring(properties_graphComponent_entities.entityInternalId),\r\n                nodeType = tostring(properties_graphComponent_entities.entityType)\r\n)\r\n| union (\r\n    securityresources\r\n    | where type == \"microsoft.security/attackpaths\"\n| where (\"{Attack_Path:escape}\" == \"All\" or tostring(properties.displayName) == \"{Attack_Path:escape}\")\n| where isempty(\"{AttackPathSearch:escape}\") or tostring(properties.displayName) contains \"{AttackPathSearch:escape}\"\r\n    | where name ==\"{apId:escape}\"\r\n    | mv-expand properties.graphComponent.connections\r\n    | extend    edgeId = tostring(properties_graphComponent_connections.connectionId),\r\n                edgeSourceId = tostring(properties_graphComponent_connections.sourceEntityInternalId),\r\n                edgeTargetId = tostring(properties_graphComponent_connections.targetEntityInternalId),\r\n                edgeDescription = tostring(properties_graphComponent_connections.description)\r\n)\r\n| distinct nodeName, nodeId, nodeType, edgeId, edgeSourceId, edgeTargetId, edgeDescription",
+              "query": "securityresources\r\n| where type == \"microsoft.security/attackpaths\"\n| where name ==\"{apId:escape}\"\r\n| extend    apDescription= tostring(properties.description),\r\n            apNAme = name\r\n| union (\r\n    securityresources\r\n    | where type == \"microsoft.security/attackpaths\"\n    | where name ==\"{apId:escape}\"\r\n    | mv-expand properties.graphComponent.entities\r\n    | extend    apNAme = name, \r\n                nodeName = tostring(properties_graphComponent_entities.entityName),\r\n                nodeId = tostring(properties_graphComponent_entities.entityInternalId),\r\n                nodeType = tostring(properties_graphComponent_entities.entityType)\r\n)\r\n| union (\r\n    securityresources\r\n    | where type == \"microsoft.security/attackpaths\"\n    | where name ==\"{apId:escape}\"\r\n    | mv-expand properties.graphComponent.connections\r\n    | extend    edgeId = tostring(properties_graphComponent_connections.connectionId),\r\n                edgeSourceId = tostring(properties_graphComponent_connections.sourceEntityInternalId),\r\n                edgeTargetId = tostring(properties_graphComponent_connections.targetEntityInternalId),\r\n                edgeDescription = tostring(properties_graphComponent_connections.description)\r\n)\r\n| extend PathGroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name))\n| join kind=inner (\n    securityresources\n    | where type =~ \"microsoft.security/attackpaths\"\n    | extend GroupId = tolower(coalesce(tostring(properties.correlationId), tostring(properties.attackPathId), name)),\n        riskLevelText = coalesce(tostring(properties.RiskLevel), tostring(properties.riskLevel)),\n        eligible = tostring(properties.attackPathVersion) =~ \"V2\" or isnotnull(properties.riskCategories)\n    | extend RiskRank = iff(eligible, case(riskLevelText =~ \"Critical\", 4, riskLevelText =~ \"High\", 3,\n        riskLevelText =~ \"Medium\", 2, riskLevelText =~ \"Low\", 1, 0), 0)\n    | summarize GroupRank = max(RiskRank) by GroupId\n    | extend GroupRisk = case(GroupRank == 4, \"Critical\", GroupRank == 3, \"High\", GroupRank == 2, \"Medium\", GroupRank == 1, \"Low\", \"Other\")\n) on $left.PathGroupId == $right.GroupId\n| where \"{SelectedAttackRisk:escape}\" == \"All\" or GroupRisk =~ \"{SelectedAttackRisk:escape}\"\n| where (\"{Attack_Path:escape}\" == \"All\" or tostring(properties.displayName) == \"{Attack_Path:escape}\")\n| where isempty(\"{AttackPathSearch:escape}\") or tostring(properties.displayName) contains \"{AttackPathSearch:escape}\"\r\n| distinct nodeName, nodeId, nodeType, edgeId, edgeSourceId, edgeTargetId, edgeDescription",
               "size": 0,
               "title": "Attack Path Graph ",
               "queryType": 1,
@@ -2021,22 +2671,49 @@
     },
     {
       "type": 1,
+      "name": "text - 38_heading",
       "content": {
-        "json": "### **Active Recommendations** <br>\r\nThe following is a list of Active Recommendation(s) affecting the Attack Path(s) found. By remediating them, Attack Path(s) should be resolved. <br>\r\nIt is important to note that if any recommendation does not have a **Governance Rule**, it is recommended to add them to an existing **Rule** or configure a **Rule** that includes it.",
-        "style": "info"
+        "json": "### Active recommendations"
       },
       "conditionalVisibility": {
         "parameterName": "tab",
         "comparison": "isEqualTo",
         "value": "assessment"
+      }
+    },
+    {
+      "type": 12,
+      "name": "text - 38_information",
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "These are unhealthy recommendations linked to reported attack paths. Review the recommendation and governance information in Defender for Cloud; a limited rule match does not establish whether other rules apply.",
+              "style": "info"
+            },
+            "conditionalVisibility": {
+              "parameterName": "tab",
+              "comparison": "isEqualTo",
+              "value": "assessment"
+            },
+            "name": "text - 38"
+          }
+        ]
       },
-      "name": "text - 38"
+      "conditionalVisibility": {
+        "parameterName": "ShowAdditionalInformation",
+        "comparison": "isEqualTo",
+        "value": "On"
+      }
     },
     {
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "securityresources\r\n| where type == \"microsoft.security/attackpaths\"\r\n| extend assessment = parse_json(properties.assessments)\r\n| extend keys = bag_keys(assessment)\r\n| mv-expand keys\r\n| extend key = tostring(keys)\r\n| project key, assessment_value = tostring(assessment[key])\r\n| extend assessment_object = parse_json(assessment_value)\r\n| mv-expand assessment_object\r\n| extend sub = bag_keys(assessment_object)\r\n| extend assessment_id = split(tostring(sub), \"assessments/\")[1]\r\n| extend assessment_id = substring(assessment_id, 0, strlen(assessment_id)-2)\r\n| distinct  assessment_id\r\n| join kind=leftouter (\r\n    securityresources         \r\n    | where type == \"microsoft.security/assessments\"\r\n    | where isnull(properties.resourceDetails.AwsResourceId) and isnull(properties.resourceDetails.GcpResourceId)\r\n    | extend DisplayName = tostring(properties.displayName)\r\n    | extend assessment_id = tostring(split(tostring(id), \"assessments/\")[1])\r\n    | where isempty(DisplayName) == false and isnull(DisplayName) == false\r\n) on assessment_id \r\n    | join kind=leftouter (\r\n    securityresources         \r\n    | where type == \"microsoft.security/assessments/governanceassignments\"\r\n    | extend  assignedResourceId = tostring(todynamic(properties).assignedResourceId)\r\n    | extend remediationDueDate = todatetime(properties.remediationDueDate)\r\n    | project id = assignedResourceId, governanceassignmentsProperties = todynamic(properties), remediationDueDate\r\n) on id\r\n| extend assessmentStatus = tostring(properties.status.code)\r\n| extend hasAssignment = isempty( governanceassignmentsProperties) == false and isnull( governanceassignmentsProperties) == false\r\n| where assessmentStatus == \"Unhealthy\"\r\n| extend assignmentStatus = iif(hasAssignment == true, iif(bin(remediationDueDate, 1d) < bin(now(), 1d), \"Overdue\", \"Ontime\"), \"Unassigned\")\r\n| summarize count() by assignmentStatus\r\n\r\n\r\n",
+        "query": "securityresources\n| where type =~ \"microsoft.security/assessments\"\n| where properties.status.code =~ \"Unhealthy\"\n| project id = tolower(id), assessment_id = name, DisplayName = coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), name)\n| join kind=leftouter (\n    securityresources\n    | where type =~ \"microsoft.security/assessments/governanceassignments\"\n    | project id = tolower(tostring(properties.assignedResourceId)),\n        remediationDueDate = todatetime(properties.remediationDueDate), assignmentId = id\n) on id\n| extend assignmentStatus = case(isempty(assignmentId), \"Unassigned\",\n    isnull(remediationDueDate), \"No due date\",\n    bin(remediationDueDate, 1d) < bin(now(), 1d), \"Overdue\", \"Ontime\")\n| summarize Count = count() by assessment_id, assignmentStatus\n| extend IsPath = 0, Payload = pack(\"Status\", assignmentStatus, \"Count\", Count)\n| project assessment_id, IsPath, Payload\n| union (\nsecurityresources\r\n| where type == \"microsoft.security/attackpaths\"\r\n| extend assessment = parse_json(properties.assessments)\r\n| extend keys = bag_keys(assessment)\r\n| mv-expand keys\r\n| extend key = tostring(keys)\r\n| project key, assessment_value = tostring(assessment[key])\r\n| extend assessment_object = parse_json(assessment_value)\r\n| mv-expand assessment_object\r\n| extend sub = bag_keys(assessment_object)\r\n| extend assessment_id = split(tostring(sub), \"assessments/\")[1]\r\n| extend assessment_id = substring(assessment_id, 0, strlen(assessment_id)-2)\r\n| distinct  assessment_id\n| extend IsPath = 1, Payload = dynamic(null)\n| project assessment_id, IsPath, Payload\n)\n| summarize HasPath = max(IsPath), Payloads = make_list(Payload) by assessment_id\n| where HasPath == 1\n| mv-expand Payload = Payloads limit 2000\n| extend assignmentStatus = tostring(Payload.Status), Count = tolong(Payload.Count)\n| summarize count_ = sum(Count) by assignmentStatus",
         "size": 1,
         "queryType": 1,
         "resourceType": "microsoft.resourcegraph/resources",
@@ -2077,10 +2754,37 @@
       }
     },
     {
+      "type": 12,
+      "name": "attack_path_recommendations_guidance_information",
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "name": "attack_path_recommendations_guidance",
+            "content": {
+              "json": "**Unhealthy recommendations:** The count shows affected attack paths, not affected resources. Select **Open recommendation** to review it in Defender for Cloud; the workbook does not change settings or assignments."
+            },
+            "conditionalVisibility": {
+              "parameterName": "tab",
+              "comparison": "isEqualTo",
+              "value": "assessment"
+            }
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "ShowAdditionalInformation",
+        "comparison": "isEqualTo",
+        "value": "On"
+      }
+    },
+    {
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "securityresources\r\n| where type == \"microsoft.security/attackpaths\"\r\n| extend assessment = parse_json(properties.assessments)\r\n| extend keys = bag_keys(assessment)\r\n| mv-expand keys\r\n| extend key = tostring(keys)\r\n| project key, assessment_value = tostring(assessment[key]), name\r\n| extend assessment_object = parse_json(assessment_value)\r\n| mv-expand assessment_object\r\n| extend sub = bag_keys(assessment_object)\r\n| extend assessment_id = split(tostring(sub), \"assessments/\")[1]\r\n| extend assessment_id = substring(assessment_id, 0, strlen(assessment_id)-2)\r\n| distinct  assessment_id, name\r\n| join kind=leftouter (\r\n    securityresources\r\n    | where type == \"microsoft.security/assessments\" \r\n    | extend resource_name_array = split(properties.resourceDetails.Id, \"/\")\r\n    | extend resource_name_index = array_length(resource_name_array) - 1\r\n    | extend resource_name = resource_name_array[resource_name_index]\r\n    | project severity=tostring(properties.metadata.severity), assessment_id= name, assessment_name = properties.displayName, assessment_status = properties.status.code, resource_name\r\n) on assessment_id\r\n| where assessment_status == \"Unhealthy\"\r\n| summarize dcount(name) by tostring(assessment_name), severity",
+        "query": "securityresources\r\n| where type == \"microsoft.security/attackpaths\"\r\n| extend assessment = parse_json(properties.assessments)\r\n| extend keys = bag_keys(assessment)\r\n| mv-expand keys\r\n| extend key = tostring(keys)\r\n| project key, assessment_value = tostring(assessment[key]), name\r\n| extend assessment_object = parse_json(assessment_value)\r\n| mv-expand assessment_object\r\n| extend sub = bag_keys(assessment_object)\r\n| extend assessment_id = split(tostring(sub), \"assessments/\")[1]\r\n| extend assessment_id = substring(assessment_id, 0, strlen(assessment_id)-2)\r\n| distinct  assessment_id, name\r\n| join kind=leftouter (\r\n    securityresources\r\n    | where type == \"microsoft.security/assessments\" \r\n    | extend resource_name_array = split(properties.resourceDetails.Id, \"/\")\r\n    | extend resource_name_index = array_length(resource_name_array) - 1\r\n    | extend resource_name = resource_name_array[resource_name_index]\r\n    | project severity=tostring(properties.metadata.severity), assessment_id= name, assessment_name = properties.displayName, assessment_status = properties.status.code, resource_name\r\n) on assessment_id\r\n| where assessment_status == \"Unhealthy\"\r\n| summarize dcount(name) by assessment_name = tostring(assessment_name), severity, AssessmentKey = tostring(assessment_id)\r\n| extend RecommendationUrl = strcat(\"https://portal.azure.com/#view/Microsoft_Azure_Security/Recommendations.ReactView/filters~/%5B%7B%22key%22%3A%22assessmentKey%22%2C%22values%22%3A%5B%22\", AssessmentKey, \"%22%5D%7D%5D\")\r\n| project assessment_name, severity, dcount_name, RecommendationUrl",
         "size": 1,
         "queryType": 1,
         "resourceType": "microsoft.resourcegraph/resources",
@@ -2093,9 +2797,7 @@
             {
               "columnMatch": "assessment_name",
               "formatter": 0,
-              "formatOptions": {
-                "customColumnWidthSetting": "107.5714ch"
-              }
+              "formatOptions": {}
             },
             {
               "columnMatch": "severity",
@@ -2140,6 +2842,14 @@
               "formatOptions": {
                 "palette": "yellowOrangeRed"
               }
+            },
+            {
+              "columnMatch": "RecommendationUrl",
+              "formatter": 7,
+              "formatOptions": {
+                "linkTarget": "Url",
+                "linkLabel": "Open recommendation"
+              }
             }
           ],
           "labelSettings": [
@@ -2154,26 +2864,59 @@
             {
               "columnId": "dcount_name",
               "label": "Num. Affected Attack Paths"
+            },
+            {
+              "columnId": "RecommendationUrl",
+              "label": "Action"
             }
-          ]
-        }
+          ],
+          "filter": true
+        },
+        "title": "Unhealthy recommendations linked to attack paths"
       },
       "conditionalVisibility": {
         "parameterName": "tab",
         "comparison": "isEqualTo",
         "value": "assessment"
       },
-      "customWidth": "60",
+      "customWidth": "100",
       "name": "query - 3",
       "styleSettings": {
         "showBorder": true
       }
     },
     {
+      "type": 12,
+      "name": "governance_match_guidance_information",
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "name": "governance_match_guidance",
+            "content": {
+              "json": "**Governance rule matches:** These tables check only explicit recommendation-ID conditions in the first condition of each rule. A missing match does not prove that no rule applies. Select **Open recommendation** to review it in Defender for Cloud; use Defender for Cloud Governance to review or change assignments and rules. This workbook is read-only."
+            },
+            "conditionalVisibility": {
+              "parameterName": "tab",
+              "comparison": "isEqualTo",
+              "value": "assessment"
+            }
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "ShowAdditionalInformation",
+        "comparison": "isEqualTo",
+        "value": "On"
+      }
+    },
+    {
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "securityresources\r\n| where type == \"microsoft.security/governancerules\"\r\n| where tostring(properties.isDisabled) == \"false\"\r\n| extend ruleName = todynamic(name)\r\n| extend displayName = tostring(properties.displayName)\r\n| extend conditionSets = todynamic(properties.conditionSets)\r\n| extend isDisabled = todynamic(properties.isDisabled)\r\n| where tostring(properties.conditionSets[0].conditions[0].property) =~ \"$.AssessmentKey\" and tostring(properties.conditionSets[0].conditions[0].operator) =~ \"In\"\r\n| extend RuleConditionSet = properties.conditionSets[0].conditions[0].value\r\n| extend assessment_id = extract_all('\"(.*?)\"', tostring(RuleConditionSet))\r\n| mv-expand assessment_id\r\n| project tostring(assessment_id), RuleConditionSet, displayName\r\n| join kind=innerunique  (\r\n    securityresources\r\n    | where type == \"microsoft.security/attackpaths\"\r\n    | extend assessment = parse_json(properties.assessments)\r\n    | extend keys = bag_keys(assessment)\r\n    | mv-expand keys\r\n    | extend key = tostring(keys)\r\n    | project key, assessment_value = tostring(assessment[key]), name\r\n    | extend assessment_object = parse_json(assessment_value)\r\n    | mv-expand assessment_object\r\n    | extend sub = bag_keys(assessment_object)\r\n    | extend assessment_id = split(tostring(sub), \"assessments/\")[1]\r\n    | extend assessment_id = substring(assessment_id, 0, strlen(assessment_id)-2)\r\n    | distinct  assessment_id\r\n) on assessment_id\r\n| join kind=leftouter (\r\n    securityresources\r\n    | where type == \"microsoft.security/assessments\" \r\n    | project severity=tostring(properties.metadata.severity), assessment_id= name, assessment_name = properties.displayName, assessment_status = properties.status.code\r\n) on assessment_id\r\n| extend rule = displayName\r\n| where assessment_status == \"Unhealthy\"\r\n| distinct tostring(assessment_name), rule",
+        "query": "securityresources\r\n| where type == \"microsoft.security/governancerules\"\r\n| where tostring(properties.isDisabled) == \"false\"\r\n| extend ruleName = todynamic(name)\r\n| extend displayName = tostring(properties.displayName)\r\n| extend conditionSets = todynamic(properties.conditionSets)\r\n| extend isDisabled = todynamic(properties.isDisabled)\r\n| where tostring(properties.conditionSets[0].conditions[0].property) =~ \"$.AssessmentKey\" and tostring(properties.conditionSets[0].conditions[0].operator) =~ \"In\"\r\n| extend RuleConditionSet = properties.conditionSets[0].conditions[0].value\r\n| extend assessment_id = extract_all('\"(.*?)\"', tostring(RuleConditionSet))\r\n| mv-expand assessment_id\r\n| project tostring(assessment_id), RuleConditionSet, displayName\r\n\n| join kind=inner (\n    securityresources\n    | where type =~ \"microsoft.security/assessments\" and properties.status.code =~ \"Unhealthy\"\n    | project assessment_id = name, assessment_name = tostring(properties.displayName)\n) on assessment_id\n| summarize Rules = make_set(displayName), assessment_name = take_any(assessment_name) by assessment_id\n| extend IsPath = 0, Payload = pack(\"name\", assessment_name, \"rules\", Rules)\n| project assessment_id, IsPath, Payload\n| union (\nsecurityresources\r\n| where type == \"microsoft.security/attackpaths\"\r\n| extend assessment = parse_json(properties.assessments)\r\n| extend keys = bag_keys(assessment)\r\n| mv-expand keys\r\n| extend key = tostring(keys)\r\n| project key, assessment_value = tostring(assessment[key])\r\n| extend assessment_object = parse_json(assessment_value)\r\n| mv-expand assessment_object\r\n| extend sub = bag_keys(assessment_object)\r\n| extend assessment_id = split(tostring(sub), \"assessments/\")[1]\r\n| extend assessment_id = substring(assessment_id, 0, strlen(assessment_id)-2)\r\n| distinct  assessment_id\n| extend IsPath = 1, Payload = dynamic(null)\n| project assessment_id, IsPath, Payload\n)\n| summarize HasPath = max(IsPath), Payloads = make_list(Payload) by assessment_id\n| where HasPath == 1\n| extend Payload = Payloads[0]\n| extend assessment_name = tostring(Payload.name), rule = strcat_array(Payload.rules, \", \"), AssessmentKey = tostring(assessment_id)\n| extend RecommendationUrl = strcat(\"https://portal.azure.com/#view/Microsoft_Azure_Security/Recommendations.ReactView/filters~/%5B%7B%22key%22%3A%22assessmentKey%22%2C%22values%22%3A%5B%22\", AssessmentKey, \"%22%5D%7D%5D\")\n| project assessment_name, rule, RecommendationUrl",
         "size": 1,
         "title": "Recommendations with an explicit recommendation-ID rule match (first condition)",
         "queryType": 1,
@@ -2186,34 +2929,18 @@
           "formatters": [
             {
               "columnMatch": "assessment_name",
-              "formatter": 18,
-              "formatOptions": {
-                "thresholdsOptions": "colors",
-                "thresholdsGrid": [
-                  {
-                    "operator": "Default",
-                    "thresholdValue": null,
-                    "representation": "yellow",
-                    "text": "{0}{1}"
-                  }
-                ],
-                "customColumnWidthSetting": "70ch"
-              }
+              "formatter": 1
             },
             {
               "columnMatch": "rule",
-              "formatter": 18,
+              "formatter": 1
+            },
+            {
+              "columnMatch": "RecommendationUrl",
+              "formatter": 7,
               "formatOptions": {
-                "thresholdsOptions": "colors",
-                "thresholdsGrid": [
-                  {
-                    "operator": "Default",
-                    "thresholdValue": null,
-                    "representation": "green",
-                    "text": "{0}{1}"
-                  }
-                ],
-                "customColumnWidthSetting": "25.5ch"
+                "linkTarget": "Url",
+                "linkLabel": "Open recommendation"
               }
             }
           ],
@@ -2225,8 +2952,13 @@
             {
               "columnId": "rule",
               "label": "Governance Rule"
+            },
+            {
+              "columnId": "RecommendationUrl",
+              "label": "Action"
             }
-          ]
+          ],
+          "filter": true
         },
         "noDataMessage": "No enabled governance rules with explicit recommendation-ID conditions matched these active attack-path recommendations. This does not evaluate severity-based or other rule conditions. Review Governance in Defender for Cloud to configure ownership and remediation due dates. Only the first condition of the first condition set is inspected by this explicit-ID view; assignments below are the reported resource-level evidence."
       },
@@ -2235,7 +2967,7 @@
         "comparison": "isEqualTo",
         "value": "assessment"
       },
-      "customWidth": "50",
+      "customWidth": "100",
       "name": "recommendation_with_gov_rule",
       "styleSettings": {
         "margin": "50",
@@ -2246,7 +2978,7 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "    securityresources\r\n    | where type == \"microsoft.security/attackpaths\"\r\n    | extend assessment = parse_json(properties.assessments)\r\n    | extend keys = bag_keys(assessment)\r\n    | mv-expand keys\r\n    | extend key = tostring(keys)\r\n    | project key, assessment_value = tostring(assessment[key]), name\r\n    | extend assessment_object = parse_json(assessment_value)\r\n    | mv-expand assessment_object\r\n    | extend sub = bag_keys(assessment_object)\r\n    | extend assessment_id = split(tostring(sub), \"assessments/\")[1]\r\n    | extend assessment_id = substring(assessment_id, 0, strlen(assessment_id)-2)\r\n    | distinct  assessment_id\r\n    | join kind= leftouter (\r\n        securityresources\r\n        | where type == \"microsoft.security/governancerules\"\r\n        | where tostring(properties.isDisabled) == \"false\"\r\n        | extend ruleName = todynamic(name)\r\n        | extend displayName = tostring(properties.displayName)\r\n        | extend conditionSets = todynamic(properties.conditionSets)\r\n        | extend isDisabled = todynamic(properties.isDisabled)\r\n        | where tostring(properties.conditionSets[0].conditions[0].property) =~ \"$.AssessmentKey\" and tostring(properties.conditionSets[0].conditions[0].operator) =~ \"In\"\r\n        | extend RuleConditionSet = properties.conditionSets[0].conditions[0].value\r\n        | extend assessment_id = extract_all('\"(.*?)\"', tostring(RuleConditionSet))\r\n        | mv-expand assessment_id\r\n        | project tostring(assessment_id), RuleConditionSet, displayName\r\n) on assessment_id\r\n| join kind=leftouter (\r\n    securityresources\r\n    | where type == \"microsoft.security/assessments\" \r\n    | project severity=tostring(properties.metadata.severity), assessment_id= name, assessment_name = properties.displayName, assessment_status = properties.status.code\r\n) on assessment_id\r\n| extend rule = \"No explicit ID match\"\r\n| where assessment_status == \"Unhealthy\"\r\n| where assessment_id != assessment_id1\r\n| distinct tostring(assessment_name), rule",
+        "query": "    securityresources\r\n    | where type == \"microsoft.security/attackpaths\"\r\n    | extend assessment = parse_json(properties.assessments)\r\n    | extend keys = bag_keys(assessment)\r\n    | mv-expand keys\r\n    | extend key = tostring(keys)\r\n    | project key, assessment_value = tostring(assessment[key]), name\r\n    | extend assessment_object = parse_json(assessment_value)\r\n    | mv-expand assessment_object\r\n    | extend sub = bag_keys(assessment_object)\r\n    | extend assessment_id = split(tostring(sub), \"assessments/\")[1]\r\n    | extend assessment_id = substring(assessment_id, 0, strlen(assessment_id)-2)\r\n    | distinct  assessment_id\r\n    | join kind= leftouter (\r\n        securityresources\r\n        | where type == \"microsoft.security/governancerules\"\r\n        | where tostring(properties.isDisabled) == \"false\"\r\n        | extend ruleName = todynamic(name)\r\n        | extend displayName = tostring(properties.displayName)\r\n        | extend conditionSets = todynamic(properties.conditionSets)\r\n        | extend isDisabled = todynamic(properties.isDisabled)\r\n        | where tostring(properties.conditionSets[0].conditions[0].property) =~ \"$.AssessmentKey\" and tostring(properties.conditionSets[0].conditions[0].operator) =~ \"In\"\r\n        | extend RuleConditionSet = properties.conditionSets[0].conditions[0].value\r\n        | extend assessment_id = extract_all('\"(.*?)\"', tostring(RuleConditionSet))\r\n        | mv-expand assessment_id\r\n        | project tostring(assessment_id), RuleConditionSet, displayName\r\n) on assessment_id\r\n| join kind=leftouter (\r\n    securityresources\r\n    | where type == \"microsoft.security/assessments\" \r\n    | project severity=tostring(properties.metadata.severity), assessment_id= name, assessment_name = properties.displayName, assessment_status = properties.status.code\r\n) on assessment_id\r\n| extend rule = \"No explicit ID match\"\r\n| where assessment_status == \"Unhealthy\"\r\n| where assessment_id != assessment_id1\r\n| project assessment_name = tostring(assessment_name), rule, AssessmentKey = tostring(assessment_id)\r\n| distinct assessment_name, rule, AssessmentKey\r\n| extend RecommendationUrl = strcat(\"https://portal.azure.com/#view/Microsoft_Azure_Security/Recommendations.ReactView/filters~/%5B%7B%22key%22%3A%22assessmentKey%22%2C%22values%22%3A%5B%22\", AssessmentKey, \"%22%5D%7D%5D\")\r\n| project assessment_name, rule, RecommendationUrl",
         "size": 1,
         "title": "Recommendations without an explicit recommendation-ID rule match (first condition)",
         "queryType": 1,
@@ -2259,34 +2991,18 @@
           "formatters": [
             {
               "columnMatch": "assessment_name",
-              "formatter": 18,
-              "formatOptions": {
-                "thresholdsOptions": "colors",
-                "thresholdsGrid": [
-                  {
-                    "operator": "Default",
-                    "thresholdValue": null,
-                    "representation": "yellow",
-                    "text": "{0}{1}"
-                  }
-                ],
-                "customColumnWidthSetting": "70ch"
-              }
+              "formatter": 1
             },
             {
               "columnMatch": "rule",
-              "formatter": 18,
+              "formatter": 1
+            },
+            {
+              "columnMatch": "RecommendationUrl",
+              "formatter": 7,
               "formatOptions": {
-                "thresholdsOptions": "colors",
-                "thresholdsGrid": [
-                  {
-                    "operator": "Default",
-                    "thresholdValue": null,
-                    "representation": "redBright",
-                    "text": "{0}{1}"
-                  }
-                ],
-                "customColumnWidthSetting": "26.5ch"
+                "linkTarget": "Url",
+                "linkLabel": "Open recommendation"
               }
             }
           ],
@@ -2298,8 +3014,13 @@
             {
               "columnId": "rule",
               "label": "Governance Rule"
+            },
+            {
+              "columnId": "RecommendationUrl",
+              "label": "Action"
             }
-          ]
+          ],
+          "filter": true
         },
         "noDataMessage": "No active attack-path recommendations without an explicit recommendation-ID rule match were returned. This view does not evaluate every governance rule condition; review Governance in Defender for Cloud. Only the first condition of the first condition set is inspected by this explicit-ID view; assignments below are the reported resource-level evidence."
       },
@@ -2308,7 +3029,7 @@
         "comparison": "isEqualTo",
         "value": "assessment"
       },
-      "customWidth": "50",
+      "customWidth": "100",
       "name": "recommendation_without_gov_rule",
       "styleSettings": {
         "showBorder": true
@@ -2318,7 +3039,7 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "securityresources\r\n| where type == \"microsoft.security/attackpaths\"\r\n| extend assessment = parse_json(properties.assessments)\r\n| extend keys = bag_keys(assessment)\r\n| mv-expand keys\r\n| extend key = tostring(keys)\r\n| project key, assessment_value = tostring(assessment[key])\r\n| extend assessment_object = parse_json(assessment_value)\r\n| mv-expand assessment_object\r\n| extend sub = bag_keys(assessment_object)\r\n| extend assessment_id = split(tostring(sub), \"assessments/\")[1]\r\n| extend assessment_id = substring(assessment_id, 0, strlen(assessment_id)-2)\r\n| distinct  assessment_id\r\n| join kind=inner (\n    securityresources\n    | where type =~ \"microsoft.security/assessments\"\n    | where properties.status.code =~ \"Unhealthy\"\n    | project id = tolower(id), assessment_id = name, DisplayName = coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), name)\n) on assessment_id\n| join kind=leftouter (\n    securityresources\n    | where type =~ \"microsoft.security/assessments/governanceassignments\"\n    | project id = tolower(tostring(properties.assignedResourceId)), owner = properties.owner,\n        remediationDueDate = todatetime(properties.remediationDueDate), isGrace = properties.isGracePeriod,\n        assignmentId = id\n) on id\n| extend assignmentStatus = case(isempty(assignmentId), \"Unassigned\",\n    isnull(remediationDueDate), \"No due date\",\n    bin(remediationDueDate, 1d) < bin(now(), 1d), \"Overdue\", \"Ontime\")\n| summarize Ontime = countif(assignmentStatus == \"Ontime\"),\n    Overdue = countif(assignmentStatus == \"Overdue\"),\n    Unassigned = countif(assignmentStatus == \"Unassigned\"),\n    NoDueDate = countif(assignmentStatus == \"No due date\") by AssessmentKey = assessment_id, DisplayName\n| order by Overdue desc, Unassigned desc, DisplayName asc\n| extend Summary = strcat(\"Overdue: \", tostring(Overdue), \" | Unassigned: \", tostring(Unassigned), \" | On time: \", tostring(Ontime), \" | No due date: \", tostring(NoDueDate))",
+        "query": "securityresources\n| where type =~ \"microsoft.security/assessments\"\n| where properties.status.code =~ \"Unhealthy\"\n| project id = tolower(id), assessment_id = name, DisplayName = coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), name)\n| join kind=leftouter (\n    securityresources\n    | where type =~ \"microsoft.security/assessments/governanceassignments\"\n    | project id = tolower(tostring(properties.assignedResourceId)),\n        remediationDueDate = todatetime(properties.remediationDueDate), assignmentId = id\n) on id\n| extend assignmentStatus = case(isempty(assignmentId), \"Unassigned\",\n    isnull(remediationDueDate), \"No due date\",\n    bin(remediationDueDate, 1d) < bin(now(), 1d), \"Overdue\", \"Ontime\")\n| summarize Ontime = countif(assignmentStatus == \"Ontime\"),\n    Overdue = countif(assignmentStatus == \"Overdue\"),\n    Unassigned = countif(assignmentStatus == \"Unassigned\"),\n    NoDueDate = countif(assignmentStatus == \"No due date\") by assessment_id, DisplayName\n| extend IsPath = 0, Payload = pack(\"DisplayName\", DisplayName, \"Ontime\", Ontime, \"Overdue\", Overdue, \"Unassigned\", Unassigned, \"NoDueDate\", NoDueDate)\n| project assessment_id, IsPath, Payload\n| union (\nsecurityresources\r\n| where type == \"microsoft.security/attackpaths\"\r\n| extend assessment = parse_json(properties.assessments)\r\n| extend keys = bag_keys(assessment)\r\n| mv-expand keys\r\n| extend key = tostring(keys)\r\n| project key, assessment_value = tostring(assessment[key])\r\n| extend assessment_object = parse_json(assessment_value)\r\n| mv-expand assessment_object\r\n| extend sub = bag_keys(assessment_object)\r\n| extend assessment_id = split(tostring(sub), \"assessments/\")[1]\r\n| extend assessment_id = substring(assessment_id, 0, strlen(assessment_id)-2)\r\n| distinct  assessment_id\n| extend IsPath = 1, Payload = dynamic(null)\n| project assessment_id, IsPath, Payload\n)\n| summarize HasPath = max(IsPath), Payloads = make_list(Payload) by assessment_id\n| where HasPath == 1\n| mv-expand Payload = Payloads limit 2000\n| extend AssessmentKey = assessment_id, DisplayName = tostring(Payload.DisplayName),\n    Ontime = tolong(Payload.Ontime), Overdue = tolong(Payload.Overdue),\n    Unassigned = tolong(Payload.Unassigned), NoDueDate = tolong(Payload.NoDueDate)\n| project AssessmentKey, DisplayName, Ontime, Overdue, Unassigned, NoDueDate\n| order by Overdue desc, Unassigned desc, DisplayName asc\n| extend Summary = strcat(\"Overdue: \", tostring(Overdue), \" | Unassigned: \", tostring(Unassigned), \" | On time: \", tostring(Ontime), \" | No due date: \", tostring(NoDueDate))",
         "size": 1,
         "title": "Recommendation status - select one",
         "exportFieldName": "AssessmentKey",
@@ -2348,7 +3069,7 @@
         "comparison": "isEqualTo",
         "value": "assessment"
       },
-      "customWidth": "55",
+      "customWidth": "100",
       "name": "recommendation_assignment_status",
       "styleSettings": {
         "showBorder": true
@@ -2374,10 +3095,37 @@
             }
           },
           {
+            "type": 12,
+            "name": "recommendation_affected_resources_guidance_information",
+            "content": {
+              "version": "NotebookGroup/1.0",
+              "groupType": "editable",
+              "items": [
+                {
+                  "type": 1,
+                  "name": "recommendation_affected_resources_guidance",
+                  "content": {
+                    "json": "**Affected resources:** Review assignment status, owner and due date. **Open in Defender** uses the reported item link when available; otherwise it opens the filtered recommendation list, not the individual resource. This workbook is read-only; assignment and remediation require the appropriate permissions. The table shows the first 250 resources; its search filters only these rows. Narrow subscriptions to inspect other resources."
+                  },
+                  "conditionalVisibility": {
+                    "parameterName": "SelectedRecommendationKey",
+                    "comparison": "isNotEqualTo",
+                    "value": ""
+                  }
+                }
+              ]
+            },
+            "conditionalVisibility": {
+              "parameterName": "ShowAdditionalInformation",
+              "comparison": "isEqualTo",
+              "value": "On"
+            }
+          },
+          {
             "type": 3,
             "content": {
               "version": "KqlItem/1.0",
-              "query": "securityresources\n| where type =~ \"microsoft.security/assessments\"\n| where name =~ \"{SelectedRecommendationKey:escape}\"\n| where properties.status.code =~ \"Unhealthy\"\n| project id = tolower(id),\n    resource = coalesce(tostring(properties.resourceDetails.Id), tostring(properties.resourceDetails.id),\n        tostring(properties.resourceDetails.NativeResourceId), tostring(properties.resourceDetails.AwsResourceId),\n        tostring(properties.resourceDetails.GcpResourceId), extract(\"(?i)^(.*)/providers/microsoft.security/assessments/[^/]+$\", 1, id))\n| order by id asc\n| take 250\n| join kind=leftouter (\n    securityresources\n    | where type =~ \"microsoft.security/assessments/governanceassignments\"\n    | project id = tolower(tostring(properties.assignedResourceId)), owner = properties.owner,\n        remediationDueDate = todatetime(properties.remediationDueDate), isGrace = properties.isGracePeriod,\n        assignmentId = id\n) on id\n| extend assignmentStatus = case(isempty(assignmentId), \"Unassigned\",\n    isnull(remediationDueDate), \"No due date\",\n    bin(remediationDueDate, 1d) < bin(now(), 1d), \"Overdue\", \"Ontime\")\n| project resource, status = assignmentStatus, owner, remediationDueDate, isGrace\n| order by status asc, resource asc",
+              "query": "securityresources\n| where type =~ \"microsoft.security/assessments\"\n| where name =~ \"{SelectedRecommendationKey:escape}\"\n| where properties.status.code =~ \"Unhealthy\"\n| project id = tolower(id), PortalLink = coalesce(tostring(properties.links.azurePortal), strcat(\"https://portal.azure.com/#view/Microsoft_Azure_Security/Recommendations.ReactView/filters~/%5B%7B%22key%22%3A%22assessmentKey%22%2C%22values%22%3A%5B%22\", name, \"%22%5D%7D%5D\")),\n    resource = coalesce(tostring(properties.resourceDetails.Id), tostring(properties.resourceDetails.id),\n        tostring(properties.resourceDetails.NativeResourceId), tostring(properties.resourceDetails.AwsResourceId),\n        tostring(properties.resourceDetails.GcpResourceId), extract(\"(?i)^(.*)/providers/microsoft.security/assessments/[^/]+$\", 1, id))\n| order by id asc\n| take 250\n| join kind=leftouter (\n    securityresources\n    | where type =~ \"microsoft.security/assessments/governanceassignments\"\n    | project id = tolower(tostring(properties.assignedResourceId)), owner = properties.owner,\n        remediationDueDate = todatetime(properties.remediationDueDate), isGrace = properties.isGracePeriod,\n        assignmentId = id\n) on id\n| extend assignmentStatus = case(isempty(assignmentId), \"Unassigned\",\n    isnull(remediationDueDate), \"No due date\",\n    bin(remediationDueDate, 1d) < bin(now(), 1d), \"Overdue\", \"Ontime\")\n| project resource, status = assignmentStatus, owner, remediationDueDate, isGrace, PortalLink\n| order by status asc, resource asc",
               "size": 1,
               "title": "Affected resources - first 250",
               "queryType": 1,
@@ -2463,16 +3211,12 @@
                     }
                   },
                   {
-                    "columnMatch": "resID",
-                    "formatter": 13,
+                    "columnMatch": "PortalLink",
+                    "formatter": 7,
                     "formatOptions": {
-                      "showIcon": true,
-                      "customColumnWidthSetting": "120.2857ch"
+                      "linkTarget": "Url",
+                      "linkLabel": "Open in Defender"
                     }
-                  },
-                  {
-                    "columnMatch": "id",
-                    "formatter": 5
                   }
                 ],
                 "labelSettings": [
@@ -2495,9 +3239,14 @@
                   {
                     "columnId": "isGrace",
                     "label": "Grace Period"
+                  },
+                  {
+                    "columnId": "PortalLink",
+                    "label": "Recommended action"
                   }
                 ],
-                "rowLimit": 250
+                "rowLimit": 250,
+                "filter": true
               },
               "noDataMessage": "No unhealthy resources match this recommendation in the current subscription scope. Select another recommendation or review scope and permissions."
             },
@@ -2518,7 +3267,7 @@
         "comparison": "isEqualTo",
         "value": "assessment"
       },
-      "customWidth": "45"
+      "customWidth": "100"
     },
     {
       "type": 11,
@@ -2545,15 +3294,42 @@
     },
     {
       "type": 1,
+      "name": "all_findings_guidance_heading",
       "content": {
-        "json": "## Reported security findings\nThese views include all recommendation and detailed-finding types returned by Azure Resource Graph, not only attack-path recommendations. Healthy, unhealthy, not-applicable, and unknown states remain visible. Missing results do not prove that a capability is enabled, supported, scanned, or healthy.\n\nThe status and findings search controls filter records on the server. Totals and charts cover the entire matching scope, before list limits. The combined state mix counts recommendation and detailed-finding **records**, not distinct resources; the separate chart and totals distinguish the two types. Zero counts are shown explicitly. A status filter also filters these charts.\n\nSearch group names beside the inventory, select one group card, then select one recommendation or detailed-finding card for its full context. Cards are single-select; selecting another replaces the previous selection. The inventory shows at most 1,000 groups; each selected-group card list shows at most 100 records. Completeness messages show when more match. Optional tables provide sortable record columns without selection checkboxes. Narrow the server-side filters to find omitted records.\n\nCards show a 512-character remediation preview. The selected detail sheet includes complete remediation and the entire reported properties object, with CSV export and full-value inspection. Context can be sensitive; review access before exporting. A recommendation need not have child detailed findings. API endpoint sensitive-information details, Cloud Security Explorer graph insights, and some serverless vulnerability experiences may require the product portals."
+        "json": "## Reported security findings"
       },
       "conditionalVisibility": {
         "parameterName": "tab",
         "comparison": "isEqualTo",
         "value": "findings"
+      }
+    },
+    {
+      "type": 12,
+      "name": "all_findings_guidance_information",
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "content": {
+              "json": "These Resource Graph views include recommendations and detailed findings, not only attack-path recommendations. Missing data does not prove that a capability is enabled, supported, scanned, or healthy.\n\nStatus and findings search filter records on the server. Totals and charts cover the entire matching scope before list limits; zero-count categories are hidden, and nonzero unknown statuses remain visible. The combined state mix counts records, not distinct resources.\n\nSearch group names, select a group, then select a recommendation or detailed finding for its complete context. The inventory shows at most 1,000 groups and each record list at most 100; completeness messages warn when more match. Narrow server-side filters to find omitted records.\n\nThe selected detail sheet includes complete remediation and reported properties, with CSV export and full-value inspection. Context can be sensitive; review access before exporting. A recommendation need not have child detailed findings. Some product-specific experiences require their product portals."
+            },
+            "conditionalVisibility": {
+              "parameterName": "tab",
+              "comparison": "isEqualTo",
+              "value": "findings"
+            },
+            "name": "all_findings_guidance"
+          }
+        ]
       },
-      "name": "all_findings_guidance"
+      "conditionalVisibility": {
+        "parameterName": "ShowAdditionalInformation",
+        "comparison": "isEqualTo",
+        "value": "On"
+      }
     },
     {
       "type": 9,
@@ -2596,7 +3372,7 @@
       "content": {
         "version": "KqlItem/1.0",
         "title": "Matching records by type",
-        "query": "securityresources\n| where type in~ (\"microsoft.security/assessments\", \"microsoft.security/assessments/subassessments\")\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| summarize Recommendations = countif(type =~ \"microsoft.security/assessments\"),\n    DetailedFindings = countif(type =~ \"microsoft.security/assessments/subassessments\")\n| project Records = pack_array(pack(\"FindingType\", \"Recommendations\", \"Total\", Recommendations),\n    pack(\"FindingType\", \"Detailed findings\", \"Total\", DetailedFindings))\n| mv-expand Records\n| project FindingType = tostring(Records.FindingType), Total = tolong(Records.Total)",
+        "query": "securityresources\n| where type in~ (\"microsoft.security/assessments\", \"microsoft.security/assessments/subassessments\")\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| summarize Recommendations = countif(type =~ \"microsoft.security/assessments\"),\n    DetailedFindings = countif(type =~ \"microsoft.security/assessments/subassessments\")\n| project Records = pack_array(pack(\"FindingType\", \"Recommendations\", \"Total\", Recommendations),\n    pack(\"FindingType\", \"Detailed findings\", \"Total\", DetailedFindings))\n| mv-expand Records\n| project FindingType = tostring(Records.FindingType), Total = tolong(Records.Total)\n| where Total > 0",
         "size": 4,
         "queryType": 1,
         "resourceType": "microsoft.resourcegraph/resources",
@@ -2642,7 +3418,7 @@
       "content": {
         "version": "KqlItem/1.0",
         "title": "All matching records by state",
-        "query": "securityresources\n| where type in~ (\"microsoft.security/assessments\", \"microsoft.security/assessments/subassessments\")\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| summarize Unhealthy = countif(properties.status.code =~ \"Unhealthy\"),\n    Healthy = countif(properties.status.code =~ \"Healthy\"),\n    NotApplicable = countif(properties.status.code =~ \"NotApplicable\"),\n    OtherOrUnknown = countif(tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| project States = pack_array(pack(\"State\", \"Unhealthy\", \"Count\", Unhealthy), pack(\"State\", \"Healthy\", \"Count\", Healthy),\n    pack(\"State\", \"Not applicable\", \"Count\", NotApplicable), pack(\"State\", \"Other or unknown\", \"Count\", OtherOrUnknown))\n| mv-expand States\n| project State = tostring(States.State), Count = tolong(States.Count)",
+        "query": "securityresources\n| where type in~ (\"microsoft.security/assessments\", \"microsoft.security/assessments/subassessments\")\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| summarize Unhealthy = countif(properties.status.code =~ \"Unhealthy\"),\n    Healthy = countif(properties.status.code =~ \"Healthy\"),\n    NotApplicable = countif(properties.status.code =~ \"NotApplicable\"),\n    OtherOrUnknown = countif(tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| project States = pack_array(pack(\"State\", \"Unhealthy\", \"Count\", Unhealthy), pack(\"State\", \"Healthy\", \"Count\", Healthy),\n    pack(\"State\", \"Not applicable\", \"Count\", NotApplicable), pack(\"State\", \"Other or unknown\", \"Count\", OtherOrUnknown))\n| mv-expand States\n| project State = tostring(States.State), Count = tolong(States.Count)\n| where Count > 0",
         "size": 4,
         "queryType": 1,
         "resourceType": "microsoft.resourcegraph/resources",
@@ -2669,7 +3445,8 @@
           },
           "showBorder": true,
           "size": "auto"
-        }
+        },
+        "noDataMessage": "No matching records. Check scope, access, and filters; no data is not evidence of healthy coverage."
       },
       "conditionalVisibility": {
         "parameterName": "tab",
@@ -2715,7 +3492,7 @@
       "content": {
         "version": "KqlItem/1.0",
         "title": "States by record type",
-        "query": "securityresources\n| where type in~ (\"microsoft.security/assessments\", \"microsoft.security/assessments/subassessments\")\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| extend IsRecommendation = type =~ \"microsoft.security/assessments\"\n| summarize\n    RecTotal = countif(IsRecommendation), RecUnhealthy = countif(IsRecommendation and properties.status.code =~ \"Unhealthy\"),\n    RecHealthy = countif(IsRecommendation and properties.status.code =~ \"Healthy\"),\n    RecNotApplicable = countif(IsRecommendation and properties.status.code =~ \"NotApplicable\"),\n    RecOther = countif(IsRecommendation and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\")),\n    DetailTotal = countif(not(IsRecommendation)), DetailUnhealthy = countif(not(IsRecommendation) and properties.status.code =~ \"Unhealthy\"),\n    DetailHealthy = countif(not(IsRecommendation) and properties.status.code =~ \"Healthy\"),\n    DetailNotApplicable = countif(not(IsRecommendation) and properties.status.code =~ \"NotApplicable\"),\n    DetailOther = countif(not(IsRecommendation) and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| project Types = pack_array(\n    pack(\"FindingType\", \"Recommendations\", \"Total\", RecTotal, \"Unhealthy\", RecUnhealthy, \"Healthy\", RecHealthy, \"NotApplicable\", RecNotApplicable, \"OtherOrUnknown\", RecOther),\n    pack(\"FindingType\", \"Detailed findings\", \"Total\", DetailTotal, \"Unhealthy\", DetailUnhealthy, \"Healthy\", DetailHealthy, \"NotApplicable\", DetailNotApplicable, \"OtherOrUnknown\", DetailOther))\n| mv-expand Types\n| project FindingType = tostring(Types.FindingType), Total = tolong(Types.Total), Unhealthy = tolong(Types.Unhealthy),\n    Healthy = tolong(Types.Healthy), NotApplicable = tolong(Types.NotApplicable), OtherOrUnknown = tolong(Types.OtherOrUnknown)",
+        "query": "securityresources\n| where type in~ (\"microsoft.security/assessments\", \"microsoft.security/assessments/subassessments\")\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| extend IsRecommendation = type =~ \"microsoft.security/assessments\"\n| summarize\n    RecTotal = countif(IsRecommendation), RecUnhealthy = countif(IsRecommendation and properties.status.code =~ \"Unhealthy\"),\n    RecHealthy = countif(IsRecommendation and properties.status.code =~ \"Healthy\"),\n    RecNotApplicable = countif(IsRecommendation and properties.status.code =~ \"NotApplicable\"),\n    RecOther = countif(IsRecommendation and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\")),\n    DetailTotal = countif(not(IsRecommendation)), DetailUnhealthy = countif(not(IsRecommendation) and properties.status.code =~ \"Unhealthy\"),\n    DetailHealthy = countif(not(IsRecommendation) and properties.status.code =~ \"Healthy\"),\n    DetailNotApplicable = countif(not(IsRecommendation) and properties.status.code =~ \"NotApplicable\"),\n    DetailOther = countif(not(IsRecommendation) and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| project Types = pack_array(\n    pack(\"FindingType\", \"Recommendations\", \"Total\", RecTotal, \"Unhealthy\", RecUnhealthy, \"Healthy\", RecHealthy, \"NotApplicable\", RecNotApplicable, \"OtherOrUnknown\", RecOther),\n    pack(\"FindingType\", \"Detailed findings\", \"Total\", DetailTotal, \"Unhealthy\", DetailUnhealthy, \"Healthy\", DetailHealthy, \"NotApplicable\", DetailNotApplicable, \"OtherOrUnknown\", DetailOther))\n| mv-expand Types\n| project FindingType = tostring(Types.FindingType), Total = tolong(Types.Total), Unhealthy = tolong(Types.Unhealthy),\n    Healthy = tolong(Types.Healthy), NotApplicable = tolong(Types.NotApplicable), OtherOrUnknown = tolong(Types.OtherOrUnknown)\n| where Total > 0",
         "size": 4,
         "queryType": 1,
         "resourceType": "microsoft.resourcegraph/resources",
@@ -2748,14 +3525,41 @@
     },
     {
       "type": 1,
-      "name": "finding_group_search_guidance",
+      "name": "finding_group_search_guidance_heading",
       "content": {
-        "json": "### Find a group\nType any part of a recommendation or finding name below. This search runs against **all matching groups before** the 1,000-card display limit. Clear it to browse the largest groups again. To search resource IDs or vulnerability identifiers, use **Findings search** above; use **Subscriptions** at the top to change scope."
+        "json": "### Find a group"
       },
       "conditionalVisibility": {
         "parameterName": "tab",
         "comparison": "isEqualTo",
         "value": "findings"
+      }
+    },
+    {
+      "type": 12,
+      "name": "finding_group_search_guidance_information",
+      "content": {
+        "version": "NotebookGroup/1.0",
+        "groupType": "editable",
+        "items": [
+          {
+            "type": 1,
+            "name": "finding_group_search_guidance",
+            "content": {
+              "json": "Type any part of a recommendation or finding name below. This search runs against **all matching groups before** the 1,000-card display limit. Clear it to browse the largest groups again. To search resource IDs or vulnerability identifiers, use **Findings search** above; use **Subscriptions** at the top to change scope."
+            },
+            "conditionalVisibility": {
+              "parameterName": "tab",
+              "comparison": "isEqualTo",
+              "value": "findings"
+            }
+          }
+        ]
+      },
+      "conditionalVisibility": {
+        "parameterName": "ShowAdditionalInformation",
+        "comparison": "isEqualTo",
+        "value": "On"
       }
     },
     {
@@ -2936,7 +3740,7 @@
             "content": {
               "version": "KqlItem/1.0",
               "title": "Reported recommendations - select one card",
-              "query": "securityresources\n| where type =~ \"microsoft.security/assessments\"\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| where coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") == \"{SelectedFindingGroup:escape}\"\n| where isempty(\"{FindingGroupSearch:escape}\") or coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") contains \"{FindingGroupSearch:escape}\"\n| extend Recommendation = coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\"), Status = coalesce(tostring(properties.status.code), \"Not reported\"),\n    Severity = coalesce(tostring(properties.metadata.severity), tostring(properties.additionalData.Severity), tostring(properties.additionalData.severity), \"Not reported\"), RiskLevel = coalesce(tostring(properties.risk.level), \"Not reported\")\n| extend statusOrder = case(Status =~ \"Unhealthy\", 0, Status =~ \"Healthy\", 2, Status =~ \"NotApplicable\", 3, 1), riskOrder = case(RiskLevel =~ \"Critical\", 0, RiskLevel =~ \"High\", 1, RiskLevel =~ \"Medium\", 2, RiskLevel =~ \"Low\", 3, 4), severityOrder = case(Severity =~ \"Critical\", 0, Severity =~ \"High\", 1, Severity =~ \"Medium\", 2, Severity =~ \"Low\", 3, 4)\n| order by statusOrder asc, riskOrder asc, severityOrder asc, Recommendation asc, id asc\n| take 100\n| extend fullRemediation = coalesce(tostring(properties.metadata.remediationDescription), tostring(properties.additionalData.RemediationDescription), tostring(properties.additionalData.remediationDescription), \"Not reported\")\n| project subscriptionId, Recommendation, Status, Severity, RiskLevel, Source = coalesce(tostring(properties.resourceDetails.Source), tostring(properties.resourceDetails.source), \"Not reported\"),\n    ResourceId = coalesce(tostring(properties.resourceDetails.Id), tostring(properties.resourceDetails.id), tostring(properties.resourceDetails.NativeResourceId), tostring(properties.resourceDetails.AwsResourceId), tostring(properties.resourceDetails.GcpResourceId)), Remediation = substring(fullRemediation, 0, 512), RemediationTruncated = strlen(fullRemediation) > 512,\n    FirstEvaluated = todatetime(properties.status.firstEvaluationDate),\n    RecommendationId = name, AssessmentId = id, PortalLink = tostring(properties.links.azurePortal)\n| extend CardTitle = coalesce(ResourceId, strcat(\"Resource not reported | \", subscriptionId)),\n    CardSummary = strcat(\"Status: \", Status, \" | Severity: \", Severity, \" | Risk: \", RiskLevel, \" | Cloud: \", Source,\n        \" | First evaluated (UTC): \", coalesce(tostring(FirstEvaluated), \"Not reported\"), \" | Record: \", AssessmentId),\n    CardRemediation = strcat(\"Remediation preview\", iff(RemediationTruncated, \" (truncated)\", \"\"), \": \", Remediation)",
+              "query": "securityresources\n| where type =~ \"microsoft.security/assessments\"\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| where coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") == \"{SelectedFindingGroup:escape}\"\n| where isempty(\"{FindingGroupSearch:escape}\") or coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") contains \"{FindingGroupSearch:escape}\"\n| extend Recommendation = coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\"), Status = coalesce(tostring(properties.status.code), \"Not reported\"),\n    Severity = coalesce(tostring(properties.metadata.severity), tostring(properties.additionalData.Severity), tostring(properties.additionalData.severity), \"Not reported\"), RiskLevel = coalesce(tostring(properties.risk.level), \"Not reported\")\n| extend statusOrder = case(Status =~ \"Unhealthy\", 0, Status =~ \"Healthy\", 2, Status =~ \"NotApplicable\", 3, 1), riskOrder = case(RiskLevel =~ \"Critical\", 0, RiskLevel =~ \"High\", 1, RiskLevel =~ \"Medium\", 2, RiskLevel =~ \"Low\", 3, 4), severityOrder = case(Severity =~ \"Critical\", 0, Severity =~ \"High\", 1, Severity =~ \"Medium\", 2, Severity =~ \"Low\", 3, 4)\n| order by statusOrder asc, riskOrder asc, severityOrder asc, Recommendation asc, id asc\n| take 100\n| project subscriptionId, Status, Severity, Source = coalesce(tostring(properties.resourceDetails.Source), tostring(properties.resourceDetails.source), \"Not reported\"),\n    ResourceId = coalesce(tostring(properties.resourceDetails.Id), tostring(properties.resourceDetails.id), tostring(properties.resourceDetails.NativeResourceId), tostring(properties.resourceDetails.AwsResourceId), tostring(properties.resourceDetails.GcpResourceId)),\n    FirstEvaluated = todatetime(properties.status.firstEvaluationDate), AssessmentId = id\n| extend GitHubOwner = extract(@\"(?i)/githubowners/([^/]+)/repos/([^/]+)\", 1, ResourceId),\n    GitHubRepo = extract(@\"(?i)/githubowners/([^/]+)/repos/([^/]+)\", 2, ResourceId),\n    ResourceGroup = extract(@\"(?i)/resourcegroups/([^/]+)\", 1, ResourceId),\n    ResourcePath = trim_end(@\"/+\", ResourceId)\n| extend ResourceLabel = case(isnotempty(GitHubOwner) and isnotempty(GitHubRepo), strcat(GitHubOwner, \"/\", GitHubRepo),\n    isempty(ResourcePath), \"Resource not reported\", coalesce(extract(@\"([^/]+/[^/]+)$\", 1, ResourcePath), ResourcePath))\n| extend CardTitle = strcat(substring(ResourceLabel, 0, 120), iff(strlen(ResourceLabel) > 120, \"...\", \"\")),\n    CardSummary = strcat(\"Status: \", Status, \" | Severity: \", Severity, \" | Cloud: \", Source,\n        iff(isnotempty(ResourceGroup), strcat(\" | Resource group: \", ResourceGroup), \"\"),\n        \" | Subscription: \", substring(subscriptionId, 0, 8), \" | First evaluated (UTC): \", coalesce(substring(tostring(FirstEvaluated), 0, 10), \"Not reported\"))",
               "size": 1,
               "queryType": 1,
               "resourceType": "microsoft.resourcegraph/resources",
@@ -2957,10 +3761,6 @@
                   "columnMatch": "CardSummary",
                   "formatter": 1
                 },
-                "bottomContent": {
-                  "columnMatch": "CardRemediation",
-                  "formatter": 1
-                },
                 "showBorder": true,
                 "size": "full"
               }
@@ -2973,118 +3773,6 @@
             "name": "all_recommendations",
             "styleSettings": {
               "showBorder": true
-            }
-          },
-          {
-            "type": 12,
-            "name": "recommendation_records_table_group",
-            "content": {
-              "version": "NotebookGroup/1.0",
-              "groupType": "editable",
-              "loadType": "explicit",
-              "loadButtonText": "Show recommendation table (first 100)",
-              "items": [
-                {
-                  "type": 3,
-                  "content": {
-                    "version": "KqlItem/1.0",
-                    "title": "recommendation table (first 100)",
-                    "query": "securityresources\n| where type =~ \"microsoft.security/assessments\"\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| where coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") == \"{SelectedFindingGroup:escape}\"\n| where isempty(\"{FindingGroupSearch:escape}\") or coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") contains \"{FindingGroupSearch:escape}\"\n| extend Recommendation = coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\"), Status = coalesce(tostring(properties.status.code), \"Not reported\"),\n    Severity = coalesce(tostring(properties.metadata.severity), tostring(properties.additionalData.Severity), tostring(properties.additionalData.severity), \"Not reported\"), RiskLevel = coalesce(tostring(properties.risk.level), \"Not reported\")\n| extend statusOrder = case(Status =~ \"Unhealthy\", 0, Status =~ \"Healthy\", 2, Status =~ \"NotApplicable\", 3, 1), riskOrder = case(RiskLevel =~ \"Critical\", 0, RiskLevel =~ \"High\", 1, RiskLevel =~ \"Medium\", 2, RiskLevel =~ \"Low\", 3, 4), severityOrder = case(Severity =~ \"Critical\", 0, Severity =~ \"High\", 1, Severity =~ \"Medium\", 2, Severity =~ \"Low\", 3, 4)\n| order by statusOrder asc, riskOrder asc, severityOrder asc, Recommendation asc, id asc\n| take 100\n| extend fullRemediation = coalesce(tostring(properties.metadata.remediationDescription), tostring(properties.additionalData.RemediationDescription), tostring(properties.additionalData.remediationDescription), \"Not reported\")\n| project subscriptionId, Recommendation, Status, Severity, RiskLevel, Source = coalesce(tostring(properties.resourceDetails.Source), tostring(properties.resourceDetails.source), \"Not reported\"),\n    ResourceId = coalesce(tostring(properties.resourceDetails.Id), tostring(properties.resourceDetails.id), tostring(properties.resourceDetails.NativeResourceId), tostring(properties.resourceDetails.AwsResourceId), tostring(properties.resourceDetails.GcpResourceId)), Remediation = substring(fullRemediation, 0, 512), RemediationTruncated = strlen(fullRemediation) > 512,\n    FirstEvaluated = todatetime(properties.status.firstEvaluationDate),\n    RecommendationId = name, AssessmentId = id, PortalLink = tostring(properties.links.azurePortal)",
-                    "size": 1,
-                    "queryType": 1,
-                    "resourceType": "microsoft.resourcegraph/resources",
-                    "crossComponentResources": [
-                      "{subscriptions}"
-                    ],
-                    "visualization": "table",
-                    "noDataMessage": "No recommendations matched. Review the search, permissions, plan configuration, and data availability; no data is not a healthy result.",
-                    "gridSettings": {
-                      "filter": true,
-                      "rowLimit": 100,
-                      "formatters": [
-                        {
-                          "columnMatch": "subscriptionId",
-                          "formatter": 15,
-                          "formatOptions": {
-                            "showIcon": true
-                          }
-                        },
-                        {
-                          "columnMatch": "FirstEvaluated",
-                          "formatter": 6,
-                          "dateFormat": {
-                            "showUtcTime": true,
-                            "formatName": "shortDateTimePattern"
-                          }
-                        }
-                      ],
-                      "labelSettings": [
-                        {
-                          "columnId": "subscriptionId",
-                          "label": "Subscription"
-                        },
-                        {
-                          "columnId": "Recommendation",
-                          "label": "Recommendation"
-                        },
-                        {
-                          "columnId": "Status",
-                          "label": "Assessment status"
-                        },
-                        {
-                          "columnId": "Severity",
-                          "label": "Severity"
-                        },
-                        {
-                          "columnId": "RiskLevel",
-                          "label": "Risk level"
-                        },
-                        {
-                          "columnId": "Source",
-                          "label": "Cloud source"
-                        },
-                        {
-                          "columnId": "ResourceId",
-                          "label": "Reported resource ID"
-                        },
-                        {
-                          "columnId": "Remediation",
-                          "label": "Remediation (first 512 characters)"
-                        },
-                        {
-                          "columnId": "RemediationTruncated",
-                          "label": "Remediation preview truncated"
-                        },
-                        {
-                          "columnId": "FirstEvaluated",
-                          "label": "First evaluated (UTC)"
-                        },
-                        {
-                          "columnId": "RecommendationId",
-                          "label": "Recommendation key"
-                        },
-                        {
-                          "columnId": "AssessmentId",
-                          "label": "Assessment ID"
-                        },
-                        {
-                          "columnId": "PortalLink",
-                          "label": "Recommendation portal link"
-                        }
-                      ]
-                    }
-                  },
-                  "name": "recommendation_records_table",
-                  "styleSettings": {
-                    "showBorder": true
-                  }
-                }
-              ]
-            },
-            "conditionalVisibility": {
-              "parameterName": "SelectedFindingGroup",
-              "comparison": "isNotEqualTo",
-              "value": ""
             }
           },
           {
@@ -3107,15 +3795,30 @@
                   }
                 },
                 {
-                  "type": 1,
+                  "type": 12,
+                  "name": "selected_recommendation_guidance_information",
                   "content": {
-                    "json": "Select a recommendation card above. Its description, full remediation, resource, dates and complete properties appear below as a two-column detail sheet, not a wide single-row grid. **Click a reported value** to read or copy it in the details pane. **Export to CSV** downloads every field, including complete properties JSON. Dates are source UTC strings. Excel cells have a 32,767-character limit. The current scope and server-side filters still apply."
+                    "version": "NotebookGroup/1.0",
+                    "groupType": "editable",
+                    "items": [
+                      {
+                        "type": 1,
+                        "content": {
+                          "json": "Select a recommendation card above. Its description, full remediation, resource, dates and complete properties appear below as a two-column detail sheet, not a wide single-row grid. **Click a reported value** to read or copy it in the details pane. **Export to CSV** downloads every field, including complete properties JSON. Dates are source UTC strings. Excel cells have a 32,767-character limit. The current scope and server-side filters still apply."
+                        },
+                        "name": "selected_recommendation_guidance",
+                        "conditionalVisibility": {
+                          "parameterName": "SelectedAssessmentId",
+                          "comparison": "isNotEqualTo",
+                          "value": ""
+                        }
+                      }
+                    ]
                   },
-                  "name": "selected_recommendation_guidance",
                   "conditionalVisibility": {
-                    "parameterName": "SelectedAssessmentId",
-                    "comparison": "isNotEqualTo",
-                    "value": ""
+                    "parameterName": "ShowAdditionalInformation",
+                    "comparison": "isEqualTo",
+                    "value": "On"
                   }
                 },
                 {
@@ -3191,7 +3894,7 @@
             "content": {
               "version": "KqlItem/1.0",
               "title": "Reported detailed findings - select one card",
-              "query": "securityresources\n| where type =~ \"microsoft.security/assessments/subassessments\"\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| where coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") == \"{SelectedFindingGroup:escape}\"\n| where isempty(\"{FindingGroupSearch:escape}\") or coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") contains \"{FindingGroupSearch:escape}\"\n| extend Finding = coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\"), Status = coalesce(tostring(properties.status.code), \"Not reported\"),\n    Severity = coalesce(tostring(properties.status.severity), tostring(properties.additionalData.Severity), tostring(properties.additionalData.severity), tostring(properties.metadata.severity), \"Not reported\")\n| extend statusOrder = case(Status =~ \"Unhealthy\", 0, Status =~ \"Healthy\", 2, Status =~ \"NotApplicable\", 3, 1), severityOrder = case(Severity =~ \"Critical\", 0, Severity =~ \"High\", 1, Severity =~ \"Medium\", 2, Severity =~ \"Low\", 3, 4)\n| order by statusOrder asc, severityOrder asc, Finding asc, id asc\n| take 100\n| extend fullRemediation = coalesce(tostring(properties.remediation), tostring(properties.metadata.remediationDescription), tostring(properties.additionalData.RemediationDescription), tostring(properties.additionalData.remediationDescription), \"Not reported\")\n| project subscriptionId, Finding, Status, Severity, Source = coalesce(tostring(properties.resourceDetails.Source), tostring(properties.resourceDetails.source), \"Not reported\"), ResourceId = coalesce(tostring(properties.resourceDetails.Id), tostring(properties.resourceDetails.id), tostring(properties.resourceDetails.NativeResourceId), tostring(properties.resourceDetails.AwsResourceId), tostring(properties.resourceDetails.GcpResourceId)),\n    RecommendationId = extract(\"(?i)/assessments/([^/]+)/subassessments/\", 1, id), FindingId = id,\n    Remediation = substring(fullRemediation, 0, 512), RemediationTruncated = strlen(fullRemediation) > 512,\n    FirstEvaluated = todatetime(properties.status.firstEvaluationDate),\n    TimeGenerated = todatetime(properties.timeGenerated)\n| extend CardTitle = coalesce(ResourceId, strcat(\"Resource not reported | \", subscriptionId)),\n    CardSummary = strcat(\"Status: \", Status, \" | Severity: \", Severity, \" | Cloud: \", Source,\n        \" | First evaluated (UTC): \", coalesce(tostring(FirstEvaluated), \"Not reported\"), \" | Record: \", FindingId),\n    CardRemediation = strcat(\"Remediation preview\", iff(RemediationTruncated, \" (truncated)\", \"\"), \": \", Remediation)",
+              "query": "securityresources\n| where type =~ \"microsoft.security/assessments/subassessments\"\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| where coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") == \"{SelectedFindingGroup:escape}\"\n| where isempty(\"{FindingGroupSearch:escape}\") or coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") contains \"{FindingGroupSearch:escape}\"\n| extend Finding = coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\"), Status = coalesce(tostring(properties.status.code), \"Not reported\"),\n    Severity = coalesce(tostring(properties.status.severity), tostring(properties.additionalData.Severity), tostring(properties.additionalData.severity), tostring(properties.metadata.severity), \"Not reported\")\n| extend statusOrder = case(Status =~ \"Unhealthy\", 0, Status =~ \"Healthy\", 2, Status =~ \"NotApplicable\", 3, 1), severityOrder = case(Severity =~ \"Critical\", 0, Severity =~ \"High\", 1, Severity =~ \"Medium\", 2, Severity =~ \"Low\", 3, 4)\n| order by statusOrder asc, severityOrder asc, Finding asc, id asc\n| take 100\n| project subscriptionId, Status, Severity, Source = coalesce(tostring(properties.resourceDetails.Source), tostring(properties.resourceDetails.source), \"Not reported\"),\n    ResourceId = coalesce(tostring(properties.resourceDetails.Id), tostring(properties.resourceDetails.id), tostring(properties.resourceDetails.NativeResourceId), tostring(properties.resourceDetails.AwsResourceId), tostring(properties.resourceDetails.GcpResourceId)),\n    FirstEvaluated = todatetime(properties.status.firstEvaluationDate), FindingId = id\n| extend GitHubOwner = extract(@\"(?i)/githubowners/([^/]+)/repos/([^/]+)\", 1, ResourceId),\n    GitHubRepo = extract(@\"(?i)/githubowners/([^/]+)/repos/([^/]+)\", 2, ResourceId),\n    ResourceGroup = extract(@\"(?i)/resourcegroups/([^/]+)\", 1, ResourceId),\n    ResourcePath = trim_end(@\"/+\", ResourceId)\n| extend ResourceLabel = case(isnotempty(GitHubOwner) and isnotempty(GitHubRepo), strcat(GitHubOwner, \"/\", GitHubRepo),\n    isempty(ResourcePath), \"Resource not reported\", coalesce(extract(@\"([^/]+/[^/]+)$\", 1, ResourcePath), ResourcePath))\n| extend CardTitle = strcat(substring(ResourceLabel, 0, 120), iff(strlen(ResourceLabel) > 120, \"...\", \"\")),\n    CardSummary = strcat(\"Status: \", Status, \" | Severity: \", Severity, \" | Cloud: \", Source,\n        iff(isnotempty(ResourceGroup), strcat(\" | Resource group: \", ResourceGroup), \"\"),\n        \" | Subscription: \", substring(subscriptionId, 0, 8), \" | First evaluated (UTC): \", coalesce(substring(tostring(FirstEvaluated), 0, 10), \"Not reported\"))",
               "size": 1,
               "queryType": 1,
               "resourceType": "microsoft.resourcegraph/resources",
@@ -3199,7 +3902,7 @@
                 "{subscriptions}"
               ],
               "visualization": "tiles",
-              "noDataMessage": "No detailed findings matched. Newer findings can be individual recommendations instead of subassessments; check the recommendation table and product portals.",
+              "noDataMessage": "No detailed findings matched this group. Some findings are reported as recommendations instead; review the recommendation cards and product portals.",
               "exportFieldName": "FindingId",
               "exportParameterName": "SelectedFindingId",
               "exportDefaultValue": "",
@@ -3210,10 +3913,6 @@
                 },
                 "subtitleContent": {
                   "columnMatch": "CardSummary",
-                  "formatter": 1
-                },
-                "bottomContent": {
-                  "columnMatch": "CardRemediation",
                   "formatter": 1
                 },
                 "showBorder": true,
@@ -3232,149 +3931,36 @@
           },
           {
             "type": 12,
-            "name": "detailed_finding_records_table_group",
-            "content": {
-              "version": "NotebookGroup/1.0",
-              "groupType": "editable",
-              "loadType": "explicit",
-              "loadButtonText": "Show detailed-finding table (first 100)",
-              "items": [
-                {
-                  "type": 3,
-                  "content": {
-                    "version": "KqlItem/1.0",
-                    "title": "detailed-finding table (first 100)",
-                    "query": "securityresources\n| where type =~ \"microsoft.security/assessments/subassessments\"\n| where \"{FindingStatus:escape}\" == \"All\" or tostring(properties.status.code) =~ \"{FindingStatus:escape}\"\n    or (\"{FindingStatus:escape}\" == \"Other\" and tostring(properties.status.code) !in~ (\"Unhealthy\", \"Healthy\", \"NotApplicable\"))\n| where isempty(\"{FindingSearch:escape}\") or id contains \"{FindingSearch:escape}\" or tostring(properties) contains \"{FindingSearch:escape}\"\n| where coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") == \"{SelectedFindingGroup:escape}\"\n| where isempty(\"{FindingGroupSearch:escape}\") or coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\") contains \"{FindingGroupSearch:escape}\"\n| extend Finding = coalesce(tostring(properties.displayName), tostring(properties.metadata.displayName), \"Not reported\"), Status = coalesce(tostring(properties.status.code), \"Not reported\"),\n    Severity = coalesce(tostring(properties.status.severity), tostring(properties.additionalData.Severity), tostring(properties.additionalData.severity), tostring(properties.metadata.severity), \"Not reported\")\n| extend statusOrder = case(Status =~ \"Unhealthy\", 0, Status =~ \"Healthy\", 2, Status =~ \"NotApplicable\", 3, 1), severityOrder = case(Severity =~ \"Critical\", 0, Severity =~ \"High\", 1, Severity =~ \"Medium\", 2, Severity =~ \"Low\", 3, 4)\n| order by statusOrder asc, severityOrder asc, Finding asc, id asc\n| take 100\n| extend fullRemediation = coalesce(tostring(properties.remediation), tostring(properties.metadata.remediationDescription), tostring(properties.additionalData.RemediationDescription), tostring(properties.additionalData.remediationDescription), \"Not reported\")\n| project subscriptionId, Finding, Status, Severity, Source = coalesce(tostring(properties.resourceDetails.Source), tostring(properties.resourceDetails.source), \"Not reported\"), ResourceId = coalesce(tostring(properties.resourceDetails.Id), tostring(properties.resourceDetails.id), tostring(properties.resourceDetails.NativeResourceId), tostring(properties.resourceDetails.AwsResourceId), tostring(properties.resourceDetails.GcpResourceId)),\n    RecommendationId = extract(\"(?i)/assessments/([^/]+)/subassessments/\", 1, id), FindingId = id,\n    Remediation = substring(fullRemediation, 0, 512), RemediationTruncated = strlen(fullRemediation) > 512,\n    FirstEvaluated = todatetime(properties.status.firstEvaluationDate),\n    TimeGenerated = todatetime(properties.timeGenerated)",
-                    "size": 1,
-                    "queryType": 1,
-                    "resourceType": "microsoft.resourcegraph/resources",
-                    "crossComponentResources": [
-                      "{subscriptions}"
-                    ],
-                    "visualization": "table",
-                    "noDataMessage": "No detailed findings matched. Newer findings can be individual recommendations instead of subassessments; check the recommendation table and product portals.",
-                    "gridSettings": {
-                      "filter": true,
-                      "rowLimit": 100,
-                      "formatters": [
-                        {
-                          "columnMatch": "subscriptionId",
-                          "formatter": 15,
-                          "formatOptions": {
-                            "showIcon": true
-                          }
-                        },
-                        {
-                          "columnMatch": "FirstEvaluated",
-                          "formatter": 6,
-                          "dateFormat": {
-                            "showUtcTime": true,
-                            "formatName": "shortDateTimePattern"
-                          }
-                        },
-                        {
-                          "columnMatch": "TimeGenerated",
-                          "formatter": 6,
-                          "dateFormat": {
-                            "showUtcTime": true,
-                            "formatName": "shortDateTimePattern"
-                          }
-                        }
-                      ],
-                      "labelSettings": [
-                        {
-                          "columnId": "subscriptionId",
-                          "label": "Subscription"
-                        },
-                        {
-                          "columnId": "Finding",
-                          "label": "Finding"
-                        },
-                        {
-                          "columnId": "Status",
-                          "label": "Finding status"
-                        },
-                        {
-                          "columnId": "Severity",
-                          "label": "Severity"
-                        },
-                        {
-                          "columnId": "Source",
-                          "label": "Cloud source"
-                        },
-                        {
-                          "columnId": "ResourceId",
-                          "label": "Reported resource ID"
-                        },
-                        {
-                          "columnId": "RecommendationId",
-                          "label": "Parent recommendation key"
-                        },
-                        {
-                          "columnId": "FindingId",
-                          "label": "Finding ID"
-                        },
-                        {
-                          "columnId": "Remediation",
-                          "label": "Remediation (first 512 characters)"
-                        },
-                        {
-                          "columnId": "RemediationTruncated",
-                          "label": "Remediation preview truncated"
-                        },
-                        {
-                          "columnId": "FirstEvaluated",
-                          "label": "First evaluated (UTC)"
-                        },
-                        {
-                          "columnId": "TimeGenerated",
-                          "label": "Reported generation time (UTC)"
-                        }
-                      ]
-                    }
-                  },
-                  "name": "detailed_finding_records_table",
-                  "styleSettings": {
-                    "showBorder": true
-                  }
-                }
-              ]
-            },
-            "conditionalVisibility": {
-              "parameterName": "SelectedFindingGroup",
-              "comparison": "isNotEqualTo",
-              "value": ""
-            }
-          },
-          {
-            "type": 12,
             "content": {
               "version": "NotebookGroup/1.0",
               "groupType": "editable",
               "title": "Selected finding details",
               "items": [
                 {
-                  "type": 1,
-                  "name": "selected_finding_details_prompt",
+                  "type": 12,
+                  "name": "selected_finding_guidance_information",
+                  "content": {
+                    "version": "NotebookGroup/1.0",
+                    "groupType": "editable",
+                    "items": [
+                      {
+                        "type": 1,
+                        "content": {
+                          "json": "Select a detailed finding card above. Its description, full remediation, resource, dates and complete properties appear below as a two-column detail sheet, not a wide single-row grid. **Click a reported value** to read or copy it in the details pane. **Export to CSV** downloads every field, including complete properties JSON. Dates are source UTC strings. Excel cells have a 32,767-character limit. The current scope and server-side filters still apply."
+                        },
+                        "name": "selected_finding_guidance",
+                        "conditionalVisibility": {
+                          "parameterName": "SelectedFindingId",
+                          "comparison": "isNotEqualTo",
+                          "value": ""
+                        }
+                      }
+                    ]
+                  },
                   "conditionalVisibility": {
-                    "parameterName": "SelectedFindingId",
+                    "parameterName": "ShowAdditionalInformation",
                     "comparison": "isEqualTo",
-                    "value": ""
-                  },
-                  "content": {
-                    "json": "Select one **detailed finding** card above to show its description, full remediation and reported resource context here."
-                  }
-                },
-                {
-                  "type": 1,
-                  "content": {
-                    "json": "Select a detailed finding card above. Its description, full remediation, resource, dates and complete properties appear below as a two-column detail sheet, not a wide single-row grid. **Click a reported value** to read or copy it in the details pane. **Export to CSV** downloads every field, including complete properties JSON. Dates are source UTC strings. Excel cells have a 32,767-character limit. The current scope and server-side filters still apply."
-                  },
-                  "name": "selected_finding_guidance",
-                  "conditionalVisibility": {
-                    "parameterName": "SelectedFindingId",
-                    "comparison": "isNotEqualTo",
-                    "value": ""
+                    "value": "On"
                   }
                 },
                 {
@@ -3439,7 +4025,7 @@
               ]
             },
             "conditionalVisibility": {
-              "parameterName": "SelectedFindingGroup",
+              "parameterName": "SelectedFindingId",
               "comparison": "isNotEqualTo",
               "value": ""
             },
