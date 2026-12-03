@@ -2,7 +2,7 @@
 
 [DefenderCSPM.workbook](./DefenderCSPM.workbook) is the native Defender CSPM gallery template. It retains the secure-score overview, attack-path investigation, and attack-path remediation views, and adds complete subscription-level configuration diagnostics and broader findings views.
 
-The Secure Score table defaults to ascending (lowest scores first) and identifies the scope reported by each score record. DevOps connectors are listed separately, with their reported offerings and an optional repository inventory. The inventory does not calculate a connector-level score; the Secure Score table shows such a scope only if Resource Graph reports it. Connector provisioning and offerings do not establish effective scanning coverage. Repository links are shown only when supplied by the provider.
+The Secure Score table defaults to ascending (lowest scores first) and identifies the scope reported by each score record. DevOps connectors are listed separately with the reported environment name under **Cloud**, the connector resource name under **Connector Type**, reported offerings, and an optional repository inventory. The inventory does not calculate a connector-level score; the Secure Score table shows such a scope only if Resource Graph reports it. Connector provisioning and offerings do not establish effective scanning coverage. Repository links are shown only when supplied by the provider.
 
 **Additional information** is on by default and can be turned off at the top. It controls optional walkthrough text; section headings, selection prompts, and no-data messages remain visible.
 
