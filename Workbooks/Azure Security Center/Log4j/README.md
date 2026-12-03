@@ -131,8 +131,10 @@ The shared dashboard has:
 - **Broader posture evidence**, deliberately labeled as not Log4j verdicts. This
   can expose foundational posture data even where Log4j VA is unavailable.
 - Connector inventory independent of finding volume, with readable platform,
-  scope, and reported-offering summaries. Select **View** in the Details column
-  for full scope IDs, resource identifiers, and the original offering configuration.
+  scope-type, and reported-offering summaries. Long scope/connector IDs and the
+  original offering configuration stay behind **View** in the Details column.
+  Raw `EnvironmentType`, `ConnectedScope`, or `Offerings` columns indicate an
+  older saved workbook.
   It is hidden on the Azure tab because this connector-resource query is not an
   Azure subscription onboarding or vulnerability-coverage check. The Azure
   environment connector preview in the Defender portal is a separate workflow
@@ -318,7 +320,8 @@ experience. Do not enable active device-discovery probes without authorization.
    AWS/GCP Arc provenance, unknown types, and connector rows without findings
    against Organization overview. For AWS, compare a known EC2 instance and its
    native Defender results separately from the Azure VM/Arc subset. If the
-   imported workbook still shows raw `Offerings`, `PlanRecords`,
+   imported workbook still shows raw `EnvironmentType`, `ConnectedScope`,
+   `Offerings`, `PlanRecords`,
    `ServersTier`, `ServersSubPlan`, `ContainersTier`, `AppServiceTier`,
    `ScannersDetails`, `ImageUri`,
    `Repository`, `RiskFactors`, or `AttackPathReferences` columns, the old
