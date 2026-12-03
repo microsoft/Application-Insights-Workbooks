@@ -120,9 +120,11 @@ than being silently dropped or assigned Azure provenance.
 The shared dashboard has:
 
 - A Log4j recommendation/CVE breakdown by environment and workload.
-- **One unified findings table**, retaining package/version, image/repository,
-  source, Arc provider, connector ID, reported CSPM risk/attack-path references,
-  and recommendation IDs. No duplicate agentless/agent-based totals.
+- **One unified findings table** with risk, CVE, resource, package/version,
+  readable risk factors, and a count of reported attack-path references. Select
+  **View** for the full references, scanner, image/repository, source, resource,
+  recommendation, and CVE evidence. A missing risk or attack-path field is not
+  proof of no risk or attack paths. No duplicate agentless/agent-based totals.
 - **Broader posture evidence**, deliberately labeled as not Log4j verdicts. This
   can expose foundational posture data even where Log4j VA is unavailable.
 - Connector inventory independent of finding volume, with readable platform,
@@ -148,8 +150,8 @@ scanner entry (`mdvm`, or the first available scanner). Arrays are displayed as
 comma-separated versions; scalar version strings retain their original
 precision. Each expanded CVE's fixed version takes precedence over the
 assessment-level and preferred-scanner fallback. The full `ScannersDetails`
-object remains available in the findings grid/export, preserving other scanner
-evidence without expanding scanner entries into duplicate finding rows.
+object remains available in each finding's **View** details, preserving other
+scanner evidence without expanding scanner entries into duplicate finding rows.
 
 ### Classification and coverage rules
 
@@ -165,7 +167,7 @@ Code-specific source/provider names and Docker Hub/JFrog identify DevOps;
 missing/new provenance remains **Other** in the overview. External or unresolved
 connectors are not labeled native Azure merely because a generic Azure source
 or Azure-hosted connector ID is present. Raw connector platform/ID and source
-remain visible for investigation.
+remain available in finding details for investigation.
 
 The same classifier and environment/workload filters are used by the Log4j
 summary, unified findings, and broader posture evidence. Docker Hub/JFrog
