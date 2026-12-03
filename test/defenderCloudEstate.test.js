@@ -160,6 +160,32 @@ describe('Defender for Cloud Estate', () => {
         assert.equal(find('attack_path_risk_categories').content.exportParameterName, 'SelectedAttackRisk');
     });
 
+    it('keeps CSPM attack-path search and entity selection scoped to the current investigation', () => {
+        assert.equal(find('attack_path_instance_search').content.parameters[0].name, 'AttackPathInstanceSearch');
+        assert.include(find('query - 30').content.query, '{AttackPathInstanceSearch:escape}');
+        assert.include(find('attack_path_instance_completeness').content.query, '{AttackPathInstanceSearch:escape}');
+        const parameters = find('attack_path_entity_search').content.parameters;
+        assert.deepEqual(parameters.map(p => p.name),
+            ['AttackEntitySearch', 'SelectedAttackEntity', 'SelectedAttackEntityId']);
+        assert.include(parameters[1].query, '{AttackEntitySearch:escape}');
+        assert.deepEqual(parameters[1].crossComponentResources, ['{subscriptions}']);
+        assert.equal(find('attack_path_entity_alerts_panel').conditionalVisibility.parameterName, 'apId');
+        assert.equal(find('selected_attack_entity_alerts').conditionalVisibility.parameterName, 'SelectedAttackEntityId');
+        const alerts = find('selected_attack_entity_alerts').content.query;
+        for (const filter of ['selected.path', 'selected.instanceSearch', 'selected.entitySearch']) {
+            assert.include(alerts, filter);
+        }
+        assert.equal(find('attack_recommendation_search').content.parameters[0].name, 'AttackRecommendationSearch');
+        assert.include(find('recommendation_assignment_status').content.query, '{AttackRecommendationSearch:escape}');
+    });
+
+    it('uses the reported DevOps environment and connector name in the inventory', () => {
+        const connectors = find('devops_connectors').content;
+        assert.include(connectors.query, 'Cloud = tostring(properties.environmentName), ConnectorType = name');
+        assert.equal(connectors.gridSettings.labelSettings.find(column => column.columnId === 'ConnectorType').label,
+            'Connector Type');
+    });
+
     it('keeps Resource Graph joins and array expansions within supported limits', () => {
         const queries = entries.flatMap(({ item }) => [
             { name: item.name, ...item.content },
