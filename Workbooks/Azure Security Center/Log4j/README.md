@@ -124,7 +124,10 @@ The shared dashboard has:
   readable risk factors, and a count of reported attack-path references. Select
   **View** for the full references, scanner, image/repository, source, resource,
   recommendation, and CVE evidence. A missing risk or attack-path field is not
-  proof of no risk or attack paths. No duplicate agentless/agent-based totals.
+  proof of no risk or attack paths. Raw `ScannersDetails`, `ImageUri`,
+  `Repository`, `RiskFactors`, and `AttackPathReferences` are not grid columns;
+  they remain in row details where useful. No duplicate agentless/agent-based
+  totals.
 - **Broader posture evidence**, deliberately labeled as not Log4j verdicts. This
   can expose foundational posture data even where Log4j VA is unavailable.
 - Connector inventory independent of finding volume, with readable platform,
@@ -313,10 +316,11 @@ experience. Do not enable active device-discovery probes without authorization.
    AWS/GCP Arc provenance, unknown types, and connector rows without findings
    against Organization overview. For AWS, compare a known EC2 instance and its
    native Defender results separately from the Azure VM/Arc subset. If the
-   imported workbook still shows raw `Offerings`, the old connector title, an
-   empty external-connector panel in Azure, the Arc panel in AWS, or the old
-   Azure VM inventory message `Missing - investigate scan coverage`, update it
-   from this template before evaluating the new layout.
+   imported workbook still shows raw `Offerings`, `ScannersDetails`, `ImageUri`,
+   `Repository`, `RiskFactors`, or `AttackPathReferences` columns, the old
+   connector title, an empty external-connector panel in Azure, the Arc panel in
+   AWS, or the old Azure VM inventory message `Missing - investigate scan
+   coverage`, update it from this template before evaluating the new layout.
 6. **Guidance / runtime investigation** is on by default. Select a workspace
    with actual `SecurityAlert` ingestion, then validate the time range against
    native logs before relying on alert results.
