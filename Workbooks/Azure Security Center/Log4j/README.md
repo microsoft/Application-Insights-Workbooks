@@ -140,7 +140,9 @@ The shared dashboard has:
   health, complete scope, or completed scans.
 - Organization-level Azure subscription plan evidence that starts from visible
   subscriptions and left-joins reported pricing. Missing records stay **Unknown**;
-  only explicitly reported Free/Standard is labeled Foundational/paid.
+  only explicitly reported Free/Standard is labeled Foundational/paid. The grid
+  uses readable product labels and keeps the original pricing JSON behind
+  **View**; reported plan settings do not prove effective resource coverage.
 - Azure VM/Arc inventory evidence in **Organization overview**, retaining
   disconnected Arc machines, and a focused native Azure VM view in **Azure**.
   Showing it as an AWS/GCP/DevOps inventory can be
@@ -316,7 +318,9 @@ experience. Do not enable active device-discovery probes without authorization.
    AWS/GCP Arc provenance, unknown types, and connector rows without findings
    against Organization overview. For AWS, compare a known EC2 instance and its
    native Defender results separately from the Azure VM/Arc subset. If the
-   imported workbook still shows raw `Offerings`, `ScannersDetails`, `ImageUri`,
+   imported workbook still shows raw `Offerings`, `PlanRecords`,
+   `ServersTier`, `ServersSubPlan`, `ContainersTier`, `AppServiceTier`,
+   `ScannersDetails`, `ImageUri`,
    `Repository`, `RiskFactors`, or `AttackPathReferences` columns, the old
    connector title, an empty external-connector panel in Azure, the Arc panel in
    AWS, or the old Azure VM inventory message `Missing - investigate scan
