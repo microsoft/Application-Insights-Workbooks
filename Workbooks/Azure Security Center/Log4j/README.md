@@ -147,6 +147,10 @@ The shared dashboard has:
   **View**; reported plan settings do not prove effective resource coverage.
 - Azure VM/Arc inventory evidence in **Organization overview**, retaining
   disconnected Arc machines, and a focused native Azure VM view in **Azure**.
+  The overview grid is limited to environment, linked machine, inventory
+  evidence, and **View**; resource IDs, Arc status/provider, subscription, and
+  resource type remain in the details. No matching row is **unknown**, not a
+  scan verdict.
   Showing it as an AWS/GCP/DevOps inventory can be
   misleading: a native AWS account connector alone does not establish Arc
   onboarding, and these records do not identify runner hosts. The check excludes
@@ -327,7 +331,8 @@ experience. Do not enable active device-discovery probes without authorization.
    `Repository`, `RiskFactors`, or `AttackPathReferences` columns, the old
    connector title, an empty external-connector panel in Azure, the Arc panel in
    AWS, or the old Azure VM inventory message `Missing - investigate scan
-   coverage`, update it from this template before evaluating the new layout.
+   coverage` or its raw Arc/resource columns, update it from this template
+   before evaluating the new layout.
 6. **Guidance / runtime investigation** is on by default. Select a workspace
    with actual `SecurityAlert` ingestion, then validate the time range against
    native logs before relying on alert results.

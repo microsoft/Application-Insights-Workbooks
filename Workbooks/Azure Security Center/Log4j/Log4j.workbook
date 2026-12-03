@@ -141,7 +141,7 @@
     {
       "type": 1,
       "content": {
-        "json": "### Organization overview\nThe same investigation surface combines reported Log4j findings, all-posture recommendation evidence, subscription plan evidence, discovered connectors, and visible Azure VM/Arc inventory evidence. This inventory does not enumerate native AWS/GCP machines; an AWS account connector does not imply Arc onboarding. A connected environment with no Log4j findings can still appear in the connector inventory. Counts are not added across scanners, and a visible connector is not proof of a successful scan.\n\n**Findings are shown as a concise review grid.** Risk factors are readable labels and attack paths are shown as a reported count. Select **View** for full scanner, image/repository, source, resource, and CVE evidence. Raw `ScannersDetails`, `ImageUri`, `Repository`, `RiskFactors`, or `AttackPathReferences` columns indicate an older saved workbook; update it from this template."
+        "json": "### Organization overview\nThe same investigation surface combines reported Log4j findings, all-posture recommendation evidence, subscription plan evidence, discovered connectors, and visible Azure VM/Arc inventory evidence. This inventory does not enumerate native AWS/GCP machines; an AWS account connector does not imply Arc onboarding. A connected environment with no Log4j findings can still appear in the connector inventory. Counts are not added across scanners, and a visible connector is not proof of a successful scan.\n\n**Findings are shown as a concise review grid.** Risk factors are readable labels and attack paths are shown as a reported count. Select **View** for full scanner, image/repository, source, resource, and CVE evidence. Raw `ScannersDetails`, `ImageUri`, `Repository`, `RiskFactors`, or `AttackPathReferences` columns indicate an older saved workbook; update it from this template.\n\nThe Azure VM/Arc table is a compact inventory-evidence check, not a coverage verdict. No matching software-inventory row means **unknown**; select **View** for resource and Arc details. The old `Missing - investigate scan coverage` label indicates an older saved workbook."
       },
       "conditionalVisibility": {
         "parameterName": "Environment",
@@ -464,9 +464,9 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "resources\n| where subscriptionId in~ ({Subscription:subid})\n| where type in~ ('microsoft.compute/virtualmachines', 'microsoft.hybridcompute/machines')\n| extend ArcCloudProvider = case(tostring(properties.cloudMetadata.provider) in~ ('AWS', 'GCP'), tostring(properties.cloudMetadata.provider), tostring(properties.detectedProperties.cloudprovider) in~ ('AWS', 'GCP'), tostring(properties.detectedProperties.cloudprovider), kind in~ ('AWS', 'GCP'), kind, '')\n| extend Environment = case(type =~ 'microsoft.hybridcompute/machines' and ArcCloudProvider =~ 'AWS', 'AWS', type =~ 'microsoft.hybridcompute/machines' and ArcCloudProvider =~ 'GCP', 'GCP', type =~ 'microsoft.hybridcompute/machines', 'Hybrid', 'Azure')\n| where '{Environment}' == 'All' or Environment == '{Environment}'\n| where '{Workload}' in ('All', 'Machines')\n| extend MachineId = tolower(id), NodeResourceGroupKey = strcat(subscriptionId, '/', tolower(resourceGroup)), ArcConnectionStatus = iff(type =~ 'microsoft.hybridcompute/machines', tostring(properties.status), 'Not applicable - native Azure VM')\n| join kind=leftouter (\n    resources\n    | where subscriptionId in~ ({Subscription:subid})\n    | where type =~ 'microsoft.containerservice/managedclusters'\n    | project NodeResourceGroupKey = strcat(subscriptionId, '/', tolower(tostring(properties.nodeResourceGroup))), IsKubernetesNode = 1\n    | distinct NodeResourceGroupKey, IsKubernetesNode\n) on NodeResourceGroupKey\n| where isempty(IsKubernetesNode)\n| join kind=leftouter (\n    securityresources\n    | where subscriptionId in~ ({Subscription:subid})\n    | where type =~ 'microsoft.security/softwareinventories'\n    | project MachineId = tolower(tostring(properties.azureVmId)), HasSoftwareInventory = 1\n    | distinct MachineId, HasSoftwareInventory\n) on MachineId\n| extend InventoryEvidence = iff(isempty(HasSoftwareInventory), 'No inventory row visible - verify coverage', 'Present - not proof of a complete Log4j scan')\n| project Environment, Machine = name, ArcCloudProvider, ArcConnectionStatus, InventoryEvidence, MachineId, Subscription = subscriptionId, ResourceGroup = resourceGroup, ResourceType = type\n| order by InventoryEvidence asc, Environment asc, Machine asc",
+        "query": "resources\n| where subscriptionId in~ ({Subscription:subid})\n| where type in~ ('microsoft.compute/virtualmachines', 'microsoft.hybridcompute/machines')\n| extend ArcCloudProvider = case(tostring(properties.cloudMetadata.provider) in~ ('AWS', 'GCP'), tostring(properties.cloudMetadata.provider), tostring(properties.detectedProperties.cloudprovider) in~ ('AWS', 'GCP'), tostring(properties.detectedProperties.cloudprovider), kind in~ ('AWS', 'GCP'), kind, '')\n| extend Environment = case(type =~ 'microsoft.hybridcompute/machines' and ArcCloudProvider =~ 'AWS', 'AWS', type =~ 'microsoft.hybridcompute/machines' and ArcCloudProvider =~ 'GCP', 'GCP', type =~ 'microsoft.hybridcompute/machines', 'Hybrid', 'Azure')\n| where '{Environment}' == 'All' or Environment == '{Environment}'\n| where '{Workload}' in ('All', 'Machines')\n| extend MachineId = tolower(id), NodeResourceGroupKey = strcat(subscriptionId, '/', tolower(resourceGroup)), ArcConnectionStatus = iff(type =~ 'microsoft.hybridcompute/machines', tostring(properties.status), 'Not applicable - native Azure VM')\n| join kind=leftouter (\n    resources\n    | where subscriptionId in~ ({Subscription:subid})\n    | where type =~ 'microsoft.containerservice/managedclusters'\n    | project NodeResourceGroupKey = strcat(subscriptionId, '/', tolower(tostring(properties.nodeResourceGroup))), IsKubernetesNode = 1\n    | distinct NodeResourceGroupKey, IsKubernetesNode\n) on NodeResourceGroupKey\n| where isempty(IsKubernetesNode)\n| join kind=leftouter (\n    securityresources\n    | where subscriptionId in~ ({Subscription:subid})\n    | where type =~ 'microsoft.security/softwareinventories'\n    | project MachineId = tolower(tostring(properties.azureVmId)), HasSoftwareInventory = 1\n    | distinct MachineId, HasSoftwareInventory\n) on MachineId\n| extend InventoryEvidence = iff(isempty(HasSoftwareInventory), 'No software inventory row visible - coverage unknown', 'Software inventory visible - not a complete scan verdict')\n| extend MachineDetails = pack('Azure resource ID', MachineId, 'Arc cloud provider', iff(isempty(ArcCloudProvider), 'Not reported', ArcCloudProvider), 'Arc connection status', ArcConnectionStatus, 'Subscription', subscriptionId, 'Resource group', resourceGroup, 'Resource type', type, 'Software inventory evidence', InventoryEvidence)\n| project Environment, Machine = name, ['Inventory evidence'] = InventoryEvidence, Details = 'View', MachineDetails, MachineId\n| order by InventoryEvidence asc, Environment asc, Machine asc",
         "size": 0,
-        "title": "Visible Azure VM / Arc inventory evidence - not an AWS/GCP machine census",
+        "title": "Azure VM / Arc software-inventory evidence",
         "noDataMessage": "No Azure VM/Arc records visible for this workload and the selected subscriptions. Check the workload filter, scope, and RBAC; this is not an AWS/GCP machine census and does not include every VMSS, AKS node, never-onboarded asset, or container.",
         "showExportToExcel": true,
         "showAnalytics": true,
@@ -480,12 +480,38 @@
           "filter": true,
           "formatters": [
             {
-              "columnMatch": "MachineId",
+              "columnMatch": "Machine",
               "formatter": 13,
               "formatOptions": {
+                "linkColumn": "MachineId",
                 "linkTarget": "Resource",
-                "showIcon": true
+                "showIcon": true,
+                "customColumnWidthSetting": "28ch"
               }
+            },
+            {
+              "columnMatch": "Inventory evidence",
+              "formatter": 1,
+              "formatOptions": {
+                "customColumnWidthSetting": "42ch"
+              }
+            },
+            {
+              "columnMatch": "Details",
+              "formatter": 1,
+              "formatOptions": {
+                "linkColumn": "MachineDetails",
+                "linkTarget": "CellDetails",
+                "linkIsContextBlade": true
+              }
+            },
+            {
+              "columnMatch": "MachineDetails",
+              "formatter": 5
+            },
+            {
+              "columnMatch": "MachineId",
+              "formatter": 5
             }
           ]
         }
@@ -501,7 +527,7 @@
       "type": 3,
       "content": {
         "version": "KqlItem/1.0",
-        "query": "resources\n| where subscriptionId in~ ({Subscription:subid})\n| where type in~ ('microsoft.compute/virtualmachines', 'microsoft.hybridcompute/machines')\n| extend ArcCloudProvider = case(tostring(properties.cloudMetadata.provider) in~ ('AWS', 'GCP'), tostring(properties.cloudMetadata.provider), tostring(properties.detectedProperties.cloudprovider) in~ ('AWS', 'GCP'), tostring(properties.detectedProperties.cloudprovider), kind in~ ('AWS', 'GCP'), kind, '')\n| extend Environment = case(type =~ 'microsoft.hybridcompute/machines' and ArcCloudProvider =~ 'AWS', 'AWS', type =~ 'microsoft.hybridcompute/machines' and ArcCloudProvider =~ 'GCP', 'GCP', type =~ 'microsoft.hybridcompute/machines', 'Hybrid', 'Azure')\n| where '{Environment}' == 'All' or Environment == '{Environment}'\n| where '{Workload}' in ('All', 'Machines')\n| extend MachineId = tolower(id), NodeResourceGroupKey = strcat(subscriptionId, '/', tolower(resourceGroup)), ArcConnectionStatus = iff(type =~ 'microsoft.hybridcompute/machines', tostring(properties.status), 'Not applicable - native Azure VM')\n| join kind=leftouter (\n    resources\n    | where subscriptionId in~ ({Subscription:subid})\n    | where type =~ 'microsoft.containerservice/managedclusters'\n    | project NodeResourceGroupKey = strcat(subscriptionId, '/', tolower(tostring(properties.nodeResourceGroup))), IsKubernetesNode = 1\n    | distinct NodeResourceGroupKey, IsKubernetesNode\n) on NodeResourceGroupKey\n| where isempty(IsKubernetesNode)\n| join kind=leftouter (\n    securityresources\n    | where subscriptionId in~ ({Subscription:subid})\n    | where type =~ 'microsoft.security/softwareinventories'\n    | project MachineId = tolower(tostring(properties.azureVmId)), HasSoftwareInventory = 1\n    | distinct MachineId, HasSoftwareInventory\n) on MachineId\n| extend InventoryEvidence = iff(isempty(HasSoftwareInventory), 'No inventory row visible - verify coverage', 'Present - not proof of a complete Log4j scan')\n| project Environment, Machine = name, ArcCloudProvider, ArcConnectionStatus, InventoryEvidence, MachineId, Subscription = subscriptionId, ResourceGroup = resourceGroup, ResourceType = type\n| order by InventoryEvidence asc, Environment asc, Machine asc",
+        "query": "resources\n| where subscriptionId in~ ({Subscription:subid})\n| where type in~ ('microsoft.compute/virtualmachines', 'microsoft.hybridcompute/machines')\n| extend ArcCloudProvider = case(tostring(properties.cloudMetadata.provider) in~ ('AWS', 'GCP'), tostring(properties.cloudMetadata.provider), tostring(properties.detectedProperties.cloudprovider) in~ ('AWS', 'GCP'), tostring(properties.detectedProperties.cloudprovider), kind in~ ('AWS', 'GCP'), kind, '')\n| extend Environment = case(type =~ 'microsoft.hybridcompute/machines' and ArcCloudProvider =~ 'AWS', 'AWS', type =~ 'microsoft.hybridcompute/machines' and ArcCloudProvider =~ 'GCP', 'GCP', type =~ 'microsoft.hybridcompute/machines', 'Hybrid', 'Azure')\n| where '{Environment}' == 'All' or Environment == '{Environment}'\n| where '{Workload}' in ('All', 'Machines')\n| extend MachineId = tolower(id), NodeResourceGroupKey = strcat(subscriptionId, '/', tolower(resourceGroup)), ArcConnectionStatus = iff(type =~ 'microsoft.hybridcompute/machines', tostring(properties.status), 'Not applicable - native Azure VM')\n| join kind=leftouter (\n    resources\n    | where subscriptionId in~ ({Subscription:subid})\n    | where type =~ 'microsoft.containerservice/managedclusters'\n    | project NodeResourceGroupKey = strcat(subscriptionId, '/', tolower(tostring(properties.nodeResourceGroup))), IsKubernetesNode = 1\n    | distinct NodeResourceGroupKey, IsKubernetesNode\n) on NodeResourceGroupKey\n| where isempty(IsKubernetesNode)\n| join kind=leftouter (\n    securityresources\n    | where subscriptionId in~ ({Subscription:subid})\n    | where type =~ 'microsoft.security/softwareinventories'\n    | project MachineId = tolower(tostring(properties.azureVmId)), HasSoftwareInventory = 1\n    | distinct MachineId, HasSoftwareInventory\n) on MachineId\n| extend InventoryEvidence = iff(isempty(HasSoftwareInventory), 'No software inventory row visible - coverage unknown', 'Software inventory visible - not a complete scan verdict')\n| extend MachineDetails = pack('Azure resource ID', MachineId, 'Arc cloud provider', iff(isempty(ArcCloudProvider), 'Not reported', ArcCloudProvider), 'Arc connection status', ArcConnectionStatus, 'Subscription', subscriptionId, 'Resource group', resourceGroup, 'Resource type', type, 'Software inventory evidence', InventoryEvidence)\n| project Environment, Machine = name, ['Inventory evidence'] = InventoryEvidence, Details = 'View', MachineDetails, MachineId\n| order by InventoryEvidence asc, Environment asc, Machine asc",
         "size": 0,
         "title": "Azure VM software-inventory evidence - not a scan verdict",
         "noDataMessage": "No Azure VM records returned. Select All workloads or Machines and check subscriptions and permissions. This view excludes AKS node resource groups and does not enumerate every VMSS or container.",
@@ -527,15 +553,23 @@
               }
             },
             {
-              "columnMatch": "Environment",
-              "formatter": 5
+              "columnMatch": "Inventory evidence",
+              "formatter": 1,
+              "formatOptions": {
+                "customColumnWidthSetting": "42ch"
+              }
             },
             {
-              "columnMatch": "ArcCloudProvider",
-              "formatter": 5
+              "columnMatch": "Details",
+              "formatter": 1,
+              "formatOptions": {
+                "linkColumn": "MachineDetails",
+                "linkTarget": "CellDetails",
+                "linkIsContextBlade": true
+              }
             },
             {
-              "columnMatch": "ArcConnectionStatus",
+              "columnMatch": "MachineDetails",
               "formatter": 5
             },
             {
@@ -543,7 +577,7 @@
               "formatter": 5
             },
             {
-              "columnMatch": "ResourceType",
+              "columnMatch": "Environment",
               "formatter": 5
             }
           ]
