@@ -108,7 +108,7 @@ Suspected compromise requires investigation in addition to patching.
 | Tab | Purpose |
 | --- | --- |
 | **Organization overview** (default) | Combine visible environments, unified Log4j findings, wider posture evidence, discovered connectors, Azure subscription plan evidence, and Azure/Arc inventory gaps. |
-| **Azure** | Native Azure machine, container/Kubernetes, application, and serverless findings. The external-connector inventory is intentionally not shown as Azure coverage; the Azure environment connector preview in the Defender portal is separate. |
+| **Azure** | Native Azure machine, container/Kubernetes, application, and serverless findings, plus Azure VM software-inventory evidence. The external-connector inventory is intentionally not shown as Azure coverage; the Azure environment connector preview in the Defender portal is separate. |
 | **AWS** | AWS findings and account-connector context, including Arc machines with reported AWS provenance in findings; an AWS connector is not an EC2 inventory. |
 | **GCP** | GCP findings and connector context, including Arc machines with reported GCP provenance in findings. |
 | **Hybrid / Arc** | Other Arc/hybrid findings; not a claim that every resource is on-premises. |
@@ -138,8 +138,9 @@ The shared dashboard has:
 - Organization-level Azure subscription plan evidence that starts from visible
   subscriptions and left-joins reported pricing. Missing records stay **Unknown**;
   only explicitly reported Free/Standard is labeled Foundational/paid.
-- Azure VM/Arc inventory evidence in **Organization overview** only, retaining
-  disconnected Arc machines. Showing it as an AWS/GCP/DevOps inventory can be
+- Azure VM/Arc inventory evidence in **Organization overview**, retaining
+  disconnected Arc machines, and a focused native Azure VM view in **Azure**.
+  Showing it as an AWS/GCP/DevOps inventory can be
   misleading: a native AWS account connector alone does not establish Arc
   onboarding, and these records do not identify runner hosts. The check excludes
   AKS node resource groups and does not enumerate all VMSS, native AWS/GCP machines,
@@ -158,6 +159,16 @@ object remains available in each finding's **View** details, preserving other
 scanner evidence without expanding scanner entries into duplicate finding rows.
 
 ### Classification and coverage rules
+
+In Azure, compare a selected VM's rows with Defender for Cloud **Inventory >
+Installed applications**. For a missing match, verify subscription/RBAC scope,
+Defender plan and scanner configuration, supported OS/disks, machine power state,
+and freshness. Agentless scanning runs daily; allow up to 24 hours after enabling
+it or changing permissions. Defender for Endpoint integration is a separate
+software-inventory path. Neither an inventory row nor its absence establishes a
+specific Log4j scan outcome. The earlier workbook version matched the inventory
+record's ID path rather than the documented `azureVmId`; re-import the updated
+template before comparing results.
 
 Assessment source/provider metadata determines environment, not the Azure
 subscription that hosts a connector. A left-joined context lookup reads
@@ -303,7 +314,8 @@ experience. Do not enable active device-discovery probes without authorization.
    against Organization overview. For AWS, compare a known EC2 instance and its
    native Defender results separately from the Azure VM/Arc subset. If the
    imported workbook still shows raw `Offerings`, the old connector title, an
-   empty external-connector panel in Azure, or the Arc panel in AWS, update it
+   empty external-connector panel in Azure, the Arc panel in AWS, or the old
+   Azure VM inventory message `Missing - investigate scan coverage`, update it
    from this template before evaluating the new layout.
 6. **Guidance / runtime investigation** is on by default. Select a workspace
    with actual `SecurityAlert` ingestion, then validate the time range against
