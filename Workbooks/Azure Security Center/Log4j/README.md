@@ -133,6 +133,13 @@ The shared dashboard has:
   `Repository`, `RiskFactors`, and `AttackPathReferences` are not grid columns;
   they remain in row details where useful. No duplicate agentless/agent-based
   totals.
+- **DevOps repository Log4j findings** are listed separately by source,
+  repository, package, reported version, CVE, and finding severity. This is a
+  filtered view of unhealthy `SoftwareUpdate` assessment records, **not a full
+  SBOM**. A missing row does not establish that the repository is free of
+  Log4j; check connector/scanner scope, initial scan completion, filters, and
+  permissions. Use the workbook's **Repository SBOM guide** link to search
+  package names and versions in Cloud Security Explorer.
 - **Broader posture evidence**, deliberately labeled as not Log4j verdicts. This
   can expose foundational posture data even where Log4j VA is unavailable.
 - Connector inventory independent of finding volume, with readable platform,
@@ -253,6 +260,13 @@ enumerate every resource override or connected-cloud setting. Consult native
 coverage/scan results before declaring remediation complete.
 
 ## Native DevOps/SBOM investigation
+
+The workbook's DevOps-only repository table is a vulnerability-finding view,
+not the complete SBOM. For the generated package inventory and packages that
+don't currently have a matching finding, use the linked
+[Cloud Security Explorer SBOM query][sbom]. It requires the appropriate
+connected repository scanner and a completed initial scan; Cloud Security
+Explorer provides CSV export for its query results.
 
 1. Enable the appropriate repository scanners through the Azure DevOps/GitHub
    connector and verify completion of the initial scan.
