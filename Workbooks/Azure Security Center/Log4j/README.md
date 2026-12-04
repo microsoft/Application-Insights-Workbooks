@@ -117,6 +117,11 @@ Suspected compromise requires investigation in addition to patching.
 Unclassified findings and connectors remain in the organization overview rather
 than being silently dropped or assigned Azure provenance.
 
+**Additional Information** is on by default and shows short, section-specific
+investigation tips. Turn it off to hide the tips without changing the tables,
+filters, or runtime investigation. The scope and empty-result warning remains
+visible.
+
 The shared dashboard has:
 
 - A Log4j recommendation/CVE breakdown by environment and workload.
@@ -158,8 +163,8 @@ The shared dashboard has:
   never-onboarded assets, or containers. Its software-inventory match uses
   the reported `properties.azureVmId`; no matching row is not proof of an
   unscanned machine, and a matching row is not proof of a complete Log4j scan.
-- **Guidance / runtime investigation** is on by default. Detailed alert queries
-  run only after a workspace is selected.
+- **Runtime investigation** is a separate control and is on by default.
+  Detailed alert queries run only after a workspace is selected.
 
 Detected versions prefer the assessment's top-level value, then the preferred
 scanner entry (`mdvm`, or the first available scanner). Arrays are displayed as
@@ -333,9 +338,11 @@ experience. Do not enable active device-discovery probes without authorization.
    AWS, or the old Azure VM inventory message `Missing - investigate scan
    coverage` or its raw Arc/resource columns, update it from this template
    before evaluating the new layout.
-6. **Guidance / runtime investigation** is on by default. Select a workspace
-   with actual `SecurityAlert` ingestion, then validate the time range against
-   native logs before relying on alert results.
+6. Toggle **Additional Information** off and on to check that section tips hide
+   and reappear without hiding tables or runtime controls. **Runtime
+   investigation** is on by default. Select a workspace with actual
+   `SecurityAlert` ingestion, then validate the time range against native logs
+   before relying on alert results.
 7. For live browser review, use an isolated Playwright context and explicitly
    confirm the intended tenant/account before reading subscriptions or importing
    a draft. Complete sign-in/MFA directly in the browser, never in tool arguments
