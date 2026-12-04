@@ -6,11 +6,24 @@ Select subscriptions once at the top. Separate counts show accessible subscripti
 
 | Workspace | Task tabs |
 |---|---|
+| **Executive overview** (default) | Company briefing, Action priorities, Evidence & assurance |
 | **SOC & posture** | Security posture, Alerts, Attack paths, Findings, Remediation |
 | **Coverage & compliance** | Connected estate, Provider plans, CSPM settings, DevOps evidence, Regulatory compliance |
 | **Cost & labs** | Estimate summary, Cloud breakdown, Serverless, API planning lab, Pricing & assumptions |
 
 Attack paths has **Hunt**, **Resources & alerts**, and **Graph** views that preserve the selected path. Remediation separates affected-resource investigation from governance matching. Provider coverage adds a workload selector to avoid rendering every Azure, AWS, and GCP detail table at once. Regulatory compliance retains its overview, workloads, controls, configuration, and opt-in history views. Larger source dashboards and cost estimation are explicitly loaded on demand.
+
+## From leadership briefing to investigation
+
+Start with **Executive overview** to assess the selected, accessible estate without treating missing data as healthy or combining unrelated signals into an invented company score.
+
+- **Company briefing** separates active detections, unhealthy recommendations, attack-path records, and subscription-standard records with failed controls. Reporting counts use selected visible subscriptions as the denominator. The subscription comparison shows only the exact reported subscription `ascScore`, not an average of cloud or connector scores. It shows the first 100 subscriptions, ordered by high/critical active alert records and unhealthy recommendation records; server-side name/ID search filters this comparison only.
+- **Action priorities** shows an unhealthy-recommendation queue, bounded to 100 records with an uncapped matching-record count. Selecting a subscription in the comparison focuses this queue; clearing focus uses all globally selected subscriptions. Recognized risk levels take precedence over severity for ordering. Exact reported Azure resource IDs are linked; missing or non-Azure IDs never become guessed Azure links.
+- **Evidence & assurance** brings together reported standard failures, Azure pricing configuration, and connector provisioning. It explains overlap, missing-data interpretation, and the difference between reported configuration, scanning effectiveness, certification, and business risk.
+
+The CISO can use the briefing to identify decisions and evidence gaps; a SOC analyst can continue into alert, path, finding, and resource investigation; a platform owner can validate plan and connector configuration; and a financial stakeholder can model scenarios in **Cost & labs**. Workspace changes preserve local task filters. The executive subscription focus does not change the global scope or other workspaces.
+
+This is a current Resource Graph snapshot, not an independent security audit, complete company inventory, business-impact assessment, or historical trend. Retrieval time is not source freshness. Counts overlap and must not be added as unique incidents, resources, or controls. Missing score/recommendation/compliance records require scope, access, and reporting checks. Validate ownership, exceptions, business criticality, and due dates in your authoritative systems; the workbook creates no assignments.
 
 **Additional information** is on by default and controls optional walkthroughs across all workspaces, including compliance setup tips and cost guidance. Headings, safety and pricing caveats, selection prompts, and no-data messages remain visible when optional information is off.
 
@@ -47,4 +60,4 @@ From the repository root:
 npm test -- test/defenderCloudEstate.test.js test/jsonValidationTest.js --grep "Defender for Cloud Estate|Validating Workbooks" --timeout 30000
 ```
 
-Use the [testing guide](../../../Documentation/Testing.md) to import the workbook in Advanced Mode into a new unsaved workbook, preserving existing work. Test subscription changes and reset across all three workspaces, both subscription counts, on-demand loading, information toggles, risk and entity selection, alert search and evidence, resource/alert links, provider chart selection and search, coverage workloads, and compliance scope, controls, and history. For costs, compare summary and breakdown, change plan and discount inputs, check serverless unknowns, and apply an API lab choice without changing Azure configuration. Schema and Kusto parsing do not prove Azure execution, rendering, numeric accuracy, or responsiveness. Access, available data, and supported capabilities vary by tenant. Do not publish tenant findings or resource identifiers in screenshots.
+Use the [testing guide](../../../Documentation/Testing.md) to import the workbook in Advanced Mode into a new unsaved workbook, preserving existing work. Test subscription changes and reset across all four workspaces, both subscription counts, on-demand loading, information toggles, risk and entity selection, alert search and evidence, resource/alert links, provider chart selection and search, coverage workloads, and compliance scope, controls, and history. In Executive overview, check missing evidence, zero and populated results, subscription search, queue focus/clear, a focused subscription removed from global scope, and resource links. For costs, compare summary and breakdown, change plan and discount inputs, check serverless unknowns, and apply an API lab choice without changing Azure configuration. Schema and Kusto parsing do not prove Azure execution, rendering, numeric accuracy, or responsiveness. Access, available data, and supported capabilities vary by tenant. Do not publish tenant findings or resource identifiers in screenshots.

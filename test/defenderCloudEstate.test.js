@@ -45,7 +45,7 @@ describe('Defender for Cloud Estate', () => {
 
     it('separates SOC, governance and cost workspaces with task-level navigation', () => {
         assert.deepEqual(find('estate_workspaces').content.links.map(link => link.subTarget),
-            ['soc', 'governance', 'cost']);
+            ['executive', 'soc', 'governance', 'cost']);
         const links = find('estate_sections').content.links;
         assert.deepEqual(links.map(link => link.subTarget),
             ['posture', 'alerts', 'attackpath', 'findings', 'assessment']);
@@ -66,6 +66,59 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_cost_sections').content.links.map(link => link.subTarget),
             ['summary', 'breakdown', 'serverless', 'api', 'pricing']);
         assert.isFalse(entries.some(({ item }) => item.conditionalVisibility?.parameterName === 'tab'));
+    });
+
+    it('opens with an executive briefing without replacing analyst workspaces', () => {
+        const parameters = find('wkbk_main_param').content.parameters;
+        assert.equal(parameters.find(p => p.name === 'EstateWorkspace').value, 'executive');
+        assert.equal(parameters.find(p => p.name === 'EstateExecutiveView').value, 'briefing');
+        assert.equal(parameters.find(p => p.name === 'EstateReviewSubscription').value, 'All');
+        assert.deepEqual(find('estate_company_views').content.links.map(link => link.subTarget),
+            ['briefing', 'priorities', 'assurance']);
+        assert.deepEqual(find('estate_company_destinations').content.links.map(link => link.subTarget),
+            ['soc', 'governance', 'cost']);
+        const executive = entries.filter(({ ancestors }) => ancestors.some(a => a.name === 'estate_executive_workspace'));
+        for (const { item } of executive.filter(({ item }) => item.type === 3)) {
+            assert.deepEqual(item.content.crossComponentResources, ['{subscriptions}'], item.name);
+        }
+    });
+
+    it('distinguishes reporting gaps and reported subscription scores in the briefing', () => {
+        const coverage = find('estate_company_reporting').content.query;
+        assert.include(coverage, 'join kind=leftouter');
+        assert.include(coverage, 'WithoutRecommendations = Subscriptions - WithRecommendations');
+        assert.include(coverage, 'WithoutStandards = Subscriptions - WithStandards');
+        assert.include(coverage, '/providers/microsoft.security/securescores/ascscore');
+        assert.notMatch(coverage, /\bavg\(/i);
+        const comparison = find('estate_company_subscriptions').content;
+        assert.include(comparison.query, 'ScoreEvidence = iff(ScoreRecords > 0');
+        assert.include(comparison.query, '| take 100');
+        assert.equal(comparison.exportParameterName, 'EstateReviewSubscription');
+        assert.equal(comparison.exportDefaultValue, 'All');
+        assert.include(find('estate_company_signals').content.query, 'No records returned - validate coverage');
+        for (const name of ['estate_company_alert_mix', 'estate_company_recommendation_mix']) {
+            assert.include(find(name).content.query, 'Other / not reported');
+            assert.equal(find(name).content.visualization, 'barchart');
+        }
+    });
+
+    it('bounds the recommendation handoff and keeps its subscription focus local', () => {
+        const priorities = find('estate_company_priorities').content;
+        assert.include(priorities.query, 'subscriptionId =~ "{EstateReviewSubscription:escape}"');
+        assert.include(priorities.query, 'tostring(properties.status.code) =~ "Unhealthy"');
+        assert.include(priorities.query, 'ReportedResourceId startswith "/subscriptions/"');
+        assert.include(priorities.query, '| take 100');
+        assert.equal(priorities.gridSettings.formatters[0].formatOptions.linkTarget, 'Resource');
+        const counts = find('estate_company_priority_counts').content.query;
+        assert.notInclude(counts, '| take 100');
+        assert.include(counts, 'MatchingRecords = count()');
+        assert.equal(find('estate_company_clear_focus').content.links[0].subTarget, 'All');
+        const outsideExecutive = entries.filter(({ ancestors }) =>
+            !ancestors.some(a => a.name === 'estate_executive_workspace'));
+        assert.isFalse(outsideExecutive.some(({ item }) =>
+            (item.content.query || '').includes('{EstateReviewSubscription')));
+        assert.include(find('estate_company_assurance_limits').content.json, 'not certification');
+        assert.include(find('estate_company_assurance_limits').content.json, 'not a trend');
     });
 
     it('counts accessible and selected subscription scopes separately and offers a scope reset', () => {
