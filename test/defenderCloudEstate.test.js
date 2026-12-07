@@ -105,6 +105,16 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
+    it('removes the redundant evidence-availability column while keeping missing-evidence context', () => {
+        const signals = find('estate_company_signals').content;
+        assert.notInclude(signals.query, 'Evidence =');
+        assert.notInclude(signals.query, '"Evidence"');
+        assert.include(signals.query, 'No records returned - validate coverage.');
+        assert.include(signals.query, 'Reading = strcat(');
+        assert.notInclude(signals.gridSettings.labelSettings.map(column => column.label),
+            'Evidence availability');
+    });
+
     it('separates classic subscription score reporting from missing values and other models', () => {
         assert.deepEqual(find('estate_score_workspace').conditionalVisibility,
             { parameterName: 'EstateWorkspace', comparison: 'isEqualTo', value: 'score' });
