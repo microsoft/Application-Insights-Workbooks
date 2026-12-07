@@ -1264,7 +1264,7 @@ describe('Defender for Cloud Coverage workbook', () => {
         const apiItemNames = [
             'apiCoverageHeading', 'queryAzureApiSubscriptionCoverage', 'apiServiceSelection',
             'queryAzureApiServices', 'apiServiceSelectionHint',
-            'apiLiveSources', 'queryAzureApiInventory'
+            'apiLiveSources', 'apiLivePaginationNote', 'queryAzureApiInventory'
         ];
         const apiGate = { parameterName: 'planName', comparison: 'isEqualTo', value: 'APIs' };
         const readyGate = {
@@ -1305,7 +1305,7 @@ describe('Defender for Cloud Coverage workbook', () => {
                 assert.exists(item, name);
                 assert.deepInclude(item.conditionalVisibilities, apiGate, name);
             }
-            for (const name of ['apiLiveSources', 'queryAzureApiInventory']) {
+            for (const name of ['apiLiveSources', 'apiLivePaginationNote', 'queryAzureApiInventory']) {
                 assert.deepInclude(findItem(name).conditionalVisibilities, readyGate, name);
             }
             const { parameters } = findItem('apiServiceSelection').content;
@@ -1359,22 +1359,23 @@ describe('Defender for Cloud Coverage workbook', () => {
             assert.include(gridSettings.labelSettings.map(label => label.columnId), 'Evidence');
         });
 
-        it('reads the selected service API inventory and Defender collections from separate ARM endpoints', () => {
+        it('reads API and collection pages as complete JSON responses, including empty arrays', () => {
             const parameters = findItem('apiLiveSources').content.parameters;
             const expected = [
-                ['CoverageApiInventory', 'GETARRAY', '{CoverageApiSelectedApim}/apis', '2024-05-01'],
-                ['CoverageApiCollections', 'GETARRAY', '{CoverageApiSelectedApim}/providers/Microsoft.Security/apiCollections', '2023-11-15'],
-                ['CoverageApiCollectionsPage', 'GET', '{CoverageApiSelectedApim}/providers/Microsoft.Security/apiCollections', '2023-11-15']
+                ['CoverageApiInventory', '{CoverageApiSelectedApim}/apis', '2024-05-01'],
+                ['CoverageApiCollections', '{CoverageApiSelectedApim}/providers/Microsoft.Security/apiCollections', '2023-11-15']
             ];
-            for (const [name, method, path, version] of expected) {
+            assert.lengthOf(parameters, expected.length);
+            for (const [name, path, version] of expected) {
                 const parameter = parameters.find(entry => entry.name === name);
                 assert.isTrue(parameter.isRequired, name);
                 assert.equal(parameter.queryType, 12, name);
                 const request = JSON.parse(parameter.query);
-                assert.equal(request.method, method, name);
+                assert.equal(request.method, 'GET', name);
                 assert.equal(request.path, path, name);
                 assert.deepInclude(request.urlParams, { key: 'api-version', value: version }, name);
             }
+            assert.include(findItem('apiLivePaginationNote').content.json, 'first response page');
         });
 
         it('lists API details and never treats incomplete or ambiguous collection data as not onboarded', () => {
@@ -1383,10 +1384,9 @@ describe('Defender for Cloud Coverage workbook', () => {
             assert.include(query, 'subscriptionId =~ "{CoverageApiSubscription}"');
             assert.include(query, 'arg_max(CurrentRevision, Api)');
             assert.include(query, 'CollectionRecords = count() by ApiKey');
-            assert.include(query, 'gettype(RawCollectionsPage.value) == "array"');
+            assert.include(query, 'ApiItems = RawApis.value, CollectionItems = RawCollections.value');
+            assert.include(query, 'gettype(RawCollections.value) == "array"');
             assert.include(query, 'array_length(CollectionItems) <= 2000');
-            assert.include(query, 'array_length(RawCollectionsPage.value) == array_length(CollectionItems)');
-            assert.include(query, 'isempty(tostring(RawCollectionsPage.nextLink))');
             assert.include(query, 'isempty(tostring(RawCollections.nextLink))');
             assert.include(query, 'array_length(CollectionItems) == 0 or isnotempty(tostring(CollectionItems[0].name))');
             const incomplete = query.indexOf('isnull(CollectionRecords) and not(CollectionInventoryComplete), "Not reported"');

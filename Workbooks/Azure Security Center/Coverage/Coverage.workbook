@@ -5822,7 +5822,7 @@
           {
             "type": 1,
             "content": {
-              "json": "### Defender for APIs coverage\n\nEnabling the subscription plan does not onboard individual APIs. Select one API Management service to see its APIs and Defender collections; read access to both is required. The view summarizes reported assessment availability by subscription and API Management service.\n\nEach live source is limited to 2,000 records and may be incomplete. An unmatched API is not classified as not onboarded unless the collection response is confirmed complete and unpaginated. Missing assessments or endpoint counts do not establish protection."
+              "json": "### Defender for APIs coverage\n\nEnabling the subscription plan does not onboard individual APIs. Select one API Management service to see its APIs and Defender collections; read access to both is required. The view summarizes reported assessment availability by subscription and API Management service.\n\nEach live source shows only its first response page, limited to 2,000 records, and may be incomplete. An unmatched API is not classified as not onboarded unless the collection response is confirmed complete and unpaginated. Missing assessments or endpoint counts do not establish protection."
             },
             "conditionalVisibilities": [
               {
@@ -6144,24 +6144,13 @@
                   "isRequired": true,
                   "isHiddenWhenLocked": true,
                   "queryType": 12,
-                  "query": "{\"version\":\"ARMEndpoint/1.0\",\"method\":\"GETARRAY\",\"path\":\"{CoverageApiSelectedApim}/apis\",\"urlParams\":[{\"key\":\"api-version\",\"value\":\"2024-05-01\"}],\"batchDisabled\":false}"
+                  "query": "{\"version\":\"ARMEndpoint/1.0\",\"method\":\"GET\",\"path\":\"{CoverageApiSelectedApim}/apis\",\"urlParams\":[{\"key\":\"api-version\",\"value\":\"2024-05-01\"}],\"batchDisabled\":false}"
                 },
                 {
                   "id": "e89317f3-a35e-411f-917d-d311291cc481",
                   "version": "KqlParameterItem/1.0",
                   "name": "CoverageApiCollections",
                   "label": "Live Defender API collections",
-                  "type": 1,
-                  "isRequired": true,
-                  "isHiddenWhenLocked": true,
-                  "queryType": 12,
-                  "query": "{\"version\":\"ARMEndpoint/1.0\",\"method\":\"GETARRAY\",\"path\":\"{CoverageApiSelectedApim}/providers/Microsoft.Security/apiCollections\",\"urlParams\":[{\"key\":\"api-version\",\"value\":\"2023-11-15\"}],\"batchDisabled\":false}"
-                },
-                {
-                  "id": "eb75edbc-733e-45fc-b77e-4f7b7fa1b3b3",
-                  "version": "KqlParameterItem/1.0",
-                  "name": "CoverageApiCollectionsPage",
-                  "label": "Defender API collection pagination evidence",
                   "type": 1,
                   "isRequired": true,
                   "isHiddenWhenLocked": true,
@@ -6186,13 +6175,32 @@
             "name": "apiLiveSources"
           },
           {
+            "type": 1,
+            "content": {
+              "json": "The live table shows the first response page from each source (up to 2,000 items). Pagination can omit APIs or collections; unmatched APIs are Not reported unless the collection response is complete."
+            },
+            "conditionalVisibilities": [
+              {
+                "parameterName": "planName",
+                "comparison": "isEqualTo",
+                "value": "APIs"
+              },
+              {
+                "parameterName": "CoverageApiSingleReady",
+                "comparison": "isEqualTo",
+                "value": "1"
+              }
+            ],
+            "name": "apiLivePaginationNote"
+          },
+          {
             "type": 3,
             "content": {
               "version": "KqlItem/1.0",
-              "query": "resourcecontainers\n| where type =~ \"microsoft.resources/subscriptions\" and subscriptionId =~ \"{CoverageApiSubscription}\"\n| extend RawApis = dynamic({CoverageApiInventory}), RawCollections = dynamic({CoverageApiCollections}),\n    RawCollectionsPage = dynamic({CoverageApiCollectionsPage})\n| extend ApiItems = iff(gettype(RawApis.value) == \"array\", RawApis.value, RawApis),\n    CollectionItems = iff(gettype(RawCollections.value) == \"array\", RawCollections.value, RawCollections)\n| extend CollectionInventoryComplete = gettype(RawCollectionsPage.value) == \"array\"\n    and isnotnull(array_length(CollectionItems)) and array_length(CollectionItems) <= 2000\n    and array_length(RawCollectionsPage.value) == array_length(CollectionItems)\n    and isempty(tostring(RawCollectionsPage.nextLink)) and isempty(tostring(RawCollections.nextLink))\n    and (array_length(CollectionItems) == 0 or isnotempty(tostring(CollectionItems[0].name)))\n| mv-expand Api = ApiItems limit 2000\n| where isnotempty(tostring(Api.name))\n| extend ApiKey = tolower(replace_regex(url_decode(replace_string(extract(\"([^/]+)$\", 1, tostring(Api.name)), \"+\", \"%2B\")), @\"(?i);rev=[^;]+$\", \"\")),\n    CurrentRevision = iff(Api.properties.isCurrent == true, 1, 0)\n| summarize arg_max(CurrentRevision, Api), CollectionInventoryComplete = take_any(CollectionInventoryComplete) by ApiKey\n| join kind=leftouter (\n    resourcecontainers\n    | where type =~ \"microsoft.resources/subscriptions\" and subscriptionId =~ \"{CoverageApiSubscription}\"\n    | extend RawCollections = dynamic({CoverageApiCollections})\n    | extend CollectionItems = iff(gettype(RawCollections.value) == \"array\", RawCollections.value, RawCollections)\n    | mv-expand Collection = CollectionItems limit 2000\n    | where isnotempty(tostring(Collection.name))\n    | extend ApiKey = tolower(replace_regex(url_decode(replace_string(extract(\"([^/]+)$\", 1, tostring(Collection.name)), \"+\", \"%2B\")), @\"(?i);rev=[^;]+$\", \"\"))\n    | summarize Collection = take_any(Collection), CollectionRecords = count() by ApiKey\n) on ApiKey\n| extend ProvisioningState = tostring(Collection.properties.provisioningState)\n| extend Onboarding = case(\n    isnull(CollectionRecords) and not(CollectionInventoryComplete), \"Not reported\",\n    isnull(CollectionRecords), \"Not onboarded\",\n    CollectionRecords > 1, \"Not reported\",\n    ProvisioningState =~ \"Succeeded\", \"Onboarded\",\n    ProvisioningState in~ (\"Failed\", \"Canceled\"), \"Failed\",\n    ProvisioningState in~ (\"Creating\", \"Updating\", \"Deleting\", \"InProgress\"), \"In progress\",\n    \"Not reported\")\n| project ApiName = coalesce(tostring(Api.properties.displayName), tostring(Api.name)),\n    ApiIdentifier = tostring(Api.name), Onboarding,\n    ProvisioningState = iff(CollectionRecords == 1, coalesce(ProvisioningState, \"Not reported\"), \"Not reported\"),\n    ApiType = coalesce(tostring(Api.properties.type), \"Not reported\"),\n    Online = case(Api.properties.isOnline == true, \"Online\", Api.properties.isOnline == false, \"Offline\", \"Not reported\"),\n    ApiPath = tostring(Api.properties.path), ApiVersion = tostring(Api.properties.apiVersion),\n    ApiRevision = tostring(Api.properties.apiRevision),\n    Endpoints = iff(CollectionRecords == 1, tolong(Collection.properties.numberOfApiEndpoints), long(null)),\n    ExternalEndpoints = iff(CollectionRecords == 1, tolong(Collection.properties.numberOfExternalApiEndpoints), long(null)),\n    UnauthenticatedEndpoints = iff(CollectionRecords == 1, tolong(Collection.properties.numberOfUnauthenticatedApiEndpoints), long(null)),\n    SensitiveEndpoints = iff(CollectionRecords == 1, tolong(Collection.properties.numberOfApiEndpointsWithSensitiveDataExposed), long(null)),\n    InactiveEndpoints = iff(CollectionRecords == 1, tolong(Collection.properties.numberOfInactiveApiEndpoints), long(null)),\n    SensitivityLabel = iff(CollectionRecords == 1, coalesce(tostring(Collection.properties.sensitivityLabel), \"Not reported\"), \"Not reported\"),\n    ApiResourceId = tostring(Api.id)\n| order by ApiName asc",
+              "query": "resourcecontainers\n| where type =~ \"microsoft.resources/subscriptions\" and subscriptionId =~ \"{CoverageApiSubscription}\"\n| extend RawApis = dynamic({CoverageApiInventory}), RawCollections = dynamic({CoverageApiCollections})\n| extend ApiItems = RawApis.value, CollectionItems = RawCollections.value\n| extend CollectionInventoryComplete = gettype(RawCollections.value) == \"array\"\n    and isnotnull(array_length(CollectionItems)) and array_length(CollectionItems) <= 2000\n    and isempty(tostring(RawCollections.nextLink))\n    and (array_length(CollectionItems) == 0 or isnotempty(tostring(CollectionItems[0].name)))\n| mv-expand Api = ApiItems limit 2000\n| where isnotempty(tostring(Api.name))\n| extend ApiKey = tolower(replace_regex(url_decode(replace_string(extract(\"([^/]+)$\", 1, tostring(Api.name)), \"+\", \"%2B\")), @\"(?i);rev=[^;]+$\", \"\")),\n    CurrentRevision = iff(Api.properties.isCurrent == true, 1, 0)\n| summarize arg_max(CurrentRevision, Api), CollectionInventoryComplete = take_any(CollectionInventoryComplete) by ApiKey\n| join kind=leftouter (\n    resourcecontainers\n    | where type =~ \"microsoft.resources/subscriptions\" and subscriptionId =~ \"{CoverageApiSubscription}\"\n    | extend RawCollections = dynamic({CoverageApiCollections})\n    | extend CollectionItems = RawCollections.value\n    | mv-expand Collection = CollectionItems limit 2000\n    | where isnotempty(tostring(Collection.name))\n    | extend ApiKey = tolower(replace_regex(url_decode(replace_string(extract(\"([^/]+)$\", 1, tostring(Collection.name)), \"+\", \"%2B\")), @\"(?i);rev=[^;]+$\", \"\"))\n    | summarize Collection = take_any(Collection), CollectionRecords = count() by ApiKey\n) on ApiKey\n| extend ProvisioningState = tostring(Collection.properties.provisioningState)\n| extend Onboarding = case(\n    isnull(CollectionRecords) and not(CollectionInventoryComplete), \"Not reported\",\n    isnull(CollectionRecords), \"Not onboarded\",\n    CollectionRecords > 1, \"Not reported\",\n    ProvisioningState =~ \"Succeeded\", \"Onboarded\",\n    ProvisioningState in~ (\"Failed\", \"Canceled\"), \"Failed\",\n    ProvisioningState in~ (\"Creating\", \"Updating\", \"Deleting\", \"InProgress\"), \"In progress\",\n    \"Not reported\")\n| project ApiName = coalesce(tostring(Api.properties.displayName), tostring(Api.name)),\n    ApiIdentifier = tostring(Api.name), Onboarding,\n    ProvisioningState = iff(CollectionRecords == 1, coalesce(ProvisioningState, \"Not reported\"), \"Not reported\"),\n    ApiType = coalesce(tostring(Api.properties.type), \"Not reported\"),\n    Online = case(Api.properties.isOnline == true, \"Online\", Api.properties.isOnline == false, \"Offline\", \"Not reported\"),\n    ApiPath = tostring(Api.properties.path), ApiVersion = tostring(Api.properties.apiVersion),\n    ApiRevision = tostring(Api.properties.apiRevision),\n    Endpoints = iff(CollectionRecords == 1, tolong(Collection.properties.numberOfApiEndpoints), long(null)),\n    ExternalEndpoints = iff(CollectionRecords == 1, tolong(Collection.properties.numberOfExternalApiEndpoints), long(null)),\n    UnauthenticatedEndpoints = iff(CollectionRecords == 1, tolong(Collection.properties.numberOfUnauthenticatedApiEndpoints), long(null)),\n    SensitiveEndpoints = iff(CollectionRecords == 1, tolong(Collection.properties.numberOfApiEndpointsWithSensitiveDataExposed), long(null)),\n    InactiveEndpoints = iff(CollectionRecords == 1, tolong(Collection.properties.numberOfInactiveApiEndpoints), long(null)),\n    SensitivityLabel = iff(CollectionRecords == 1, coalesce(tostring(Collection.properties.sensitivityLabel), \"Not reported\"), \"Not reported\"),\n    ApiResourceId = tostring(Api.id)\n| order by ApiName asc",
               "size": 0,
               "title": "Live APIs and Defender collection details for the selected service",
-              "noDataMessage": "No live API inventory was returned. Check service selection, read permissions, and query errors.",
+              "noDataMessage": "No APIs were returned on the first inventory page. Check service selection, read permissions, and query errors.",
               "queryType": 1,
               "resourceType": "microsoft.resourcegraph/resources",
               "crossComponentResources": [
