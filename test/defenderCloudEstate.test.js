@@ -454,26 +454,51 @@ describe('Defender for Cloud Estate', () => {
                 if (p.queryType === 1) assert.deepEqual(p.crossComponentResources, ['{subscriptions}'], p.name);
             }
         }
-        const pricing = JSON.parse(parameters.find(p => p.name === 'Cost_retailPricing').value);
-        for (const [name, selector, rates] of [
-            ['Cost_azureServersMonthlyPrice', 'Cost_azureServersPlanVal', [
-                ['5', pricing.monthly.serversP1], ['15', pricing.monthly.serversP2]
-            ]],
-            ['Cost_azureAPIMonthlyPrice', 'Cost_azureAPIPlanVal', [
-                ['200', pricing.monthly.apisP1], ['700', pricing.monthly.apisP2],
-                ['5000', pricing.monthly.apisP3], ['7000', pricing.monthly.apisP4],
-                ['50000', pricing.monthly.apisP5]
-            ]]
-        ]) {
-            const mapped = parameters.find(p => p.name === name);
-            assert.isTrue(mapped.isRequired, name);
-            assert.deepEqual(mapped.criteriaData.slice(0, rates.length).map(({ criteriaContext }) => [
-                criteriaContext.rightVal, Number(criteriaContext.resultVal)
-            ]), rates.map(([plan, monthly]) => [plan, monthly]), name);
-            assert.equal(mapped.criteriaData.at(-1).criteriaContext.resultVal, '', name);
-            assert.isTrue(mapped.criteriaData.slice(0, rates.length).every(({ criteriaContext }) =>
-                criteriaContext.leftOperand === selector), name);
+        for (const name of ['Cost_azureServersMonthlyPrice', 'Cost_azureAPIMonthlyPrice',
+            'Cost_apiPlanEntitlement']) {
+            assert.notInclude(JSON.stringify(cost), name);
         }
+        const serverRates = [['5', 'serversP1'], ['15', 'serversP2']];
+        const apiRates = [['200', 'apisP1'], ['700', 'apisP2'], ['5000', 'apisP3'],
+            ['7000', 'apisP4'], ['50000', 'apisP5']];
+        const pricing = JSON.parse(parameters.find(p => p.name === 'Cost_retailPricing').value);
+        for (const [selector, rates] of [['Cost_azureServersPlanVal', serverRates],
+            ['Cost_azureAPIPlanVal', apiRates]]) {
+            const options = JSON.parse(parameters.find(p => p.name === selector).jsonData);
+            assert.sameMembers(options.map(option => String(option.value)), rates.map(([plan]) => plan));
+            for (const [, price] of rates) assert.isAbove(pricing.monthly[price], 0, price);
+        }
+        const checkRates = (query, selector, rates) => {
+            for (const [plan, price] of rates) {
+                assert.include(query, `tostring("{${selector}}") == "${plan}", todouble({Cost_retailPricing:$.monthly.${price}})`);
+            }
+            assert.include(query, 'real(null))');
+        };
+        for (const name of ['pricing grid', 'pricing grid sum']) {
+            const query = find(name).content.query;
+            checkRates(query, 'Cost_azureServersPlanVal', serverRates);
+            checkRates(query, 'Cost_azureAPIPlanVal', apiRates);
+            assert.include(query, '| distinct subscriptionId, hasApiService, defenderForApiCost');
+            assert.include(query, 'iff(isnull(hasApiService), 0.0, defenderForApiCost');
+            assert.notInclude(query, 'Pool.count');
+            assert.include(query, 'tolong(Pool["count"])');
+            assert.include(query, 'StorageAccountsEstimatedPrice = iff(tolower("{Cost_azureIsStorage}") == "true",');
+            assert.include(query, 'StorageAccountsEstimatedPrice = sum(StorageAccountsEstimatedPrice)');
+        }
+        const sum = find('pricing grid sum').content.query;
+        for (const column of ['API', 'Servers', 'GrandTotal']) {
+            assert.include(sum, `iff(countif(isnull(${column})) > 0, real(null), sum(${column}))`);
+        }
+        const totalGrid = find('Grand total').content;
+        assert.equal(totalGrid.title, 'Known cost components by cloud (USD)');
+        assert.equal(totalGrid.query, find('estate_cost_by_cloud').content.query);
+        assert.isUndefined(totalGrid.gridSettings.hierarchySettings);
+        assert.isAbove(totalGrid.gridSettings.formatters.length, 1);
+        assert.equal(totalGrid.gridSettings.formatters.find(f => f.columnMatch === 'Cloud').formatter, 1);
+        checkRates(find('Defender for APIs subscription costs').content.query, 'Cost_azureAPIPlanVal', apiRates);
+        const merge = JSON.parse(find('pricing grid with total hidden').content.query);
+        assert.equal(merge.projectRename.find(column => column.mergedName === 'Servers').originalName,
+            '[pricing grid].ServersEstimatedSelected');
         const metric = find('Defender for APIs request usage').content;
         assert.equal(metric.resourceParameter, 'Cost_apiManagementServices');
         assert.deepEqual(metric.resourceIds, ['{Cost_apiManagementServices}']);
