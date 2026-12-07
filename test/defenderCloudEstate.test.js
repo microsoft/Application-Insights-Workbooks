@@ -499,7 +499,7 @@ describe('Defender for Cloud Estate', () => {
             finalBy: 'Cloud'
         });
         assert.isAbove(totalGrid.gridSettings.formatters.length, 1);
-        assert.equal(totalGrid.gridSettings.formatters.find(f => f.columnMatch === 'Cloud').formatter, 1);
+        assert.equal(totalGrid.gridSettings.formatters.find(f => f.columnMatch === 'Cloud').formatter, 5);
         for (const name of ['pricing grid sum', 'aws pricing grid sum', 'gcp pricing grid sum']) {
             assert.include(find(name).content.query, "['Cloud Environment'] = 'All'");
         }
