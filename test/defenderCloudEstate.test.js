@@ -454,6 +454,26 @@ describe('Defender for Cloud Estate', () => {
                 if (p.queryType === 1) assert.deepEqual(p.crossComponentResources, ['{subscriptions}'], p.name);
             }
         }
+        const pricing = JSON.parse(parameters.find(p => p.name === 'Cost_retailPricing').value);
+        for (const [name, selector, rates] of [
+            ['Cost_azureServersMonthlyPrice', 'Cost_azureServersPlanVal', [
+                ['5', pricing.monthly.serversP1], ['15', pricing.monthly.serversP2]
+            ]],
+            ['Cost_azureAPIMonthlyPrice', 'Cost_azureAPIPlanVal', [
+                ['200', pricing.monthly.apisP1], ['700', pricing.monthly.apisP2],
+                ['5000', pricing.monthly.apisP3], ['7000', pricing.monthly.apisP4],
+                ['50000', pricing.monthly.apisP5]
+            ]]
+        ]) {
+            const mapped = parameters.find(p => p.name === name);
+            assert.isTrue(mapped.isRequired, name);
+            assert.deepEqual(mapped.criteriaData.slice(0, rates.length).map(({ criteriaContext }) => [
+                criteriaContext.rightVal, Number(criteriaContext.resultVal)
+            ]), rates.map(([plan, monthly]) => [plan, monthly]), name);
+            assert.equal(mapped.criteriaData.at(-1).criteriaContext.resultVal, '', name);
+            assert.isTrue(mapped.criteriaData.slice(0, rates.length).every(({ criteriaContext }) =>
+                criteriaContext.leftOperand === selector), name);
+        }
         const metric = find('Defender for APIs request usage').content;
         assert.equal(metric.resourceParameter, 'Cost_apiManagementServices');
         assert.deepEqual(metric.resourceIds, ['{Cost_apiManagementServices}']);
