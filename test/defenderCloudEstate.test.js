@@ -192,7 +192,7 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('counts accessible and selected subscription scopes separately without a reset button', () => {
-        assert.deepEqual(find('estate_accessible_subscriptions').content.crossComponentResources, ['value::tenant']);
+        assert.deepEqual(find('estate_accessible_subscriptions').content.crossComponentResources, ['value::all']);
         assert.deepEqual(find('estate_selected_subscriptions').content.crossComponentResources, ['{subscriptions}']);
         assert.isFalse(entries.some(({ item }) => item.name === 'estate_reset_scope'));
         assert.isFalse(entries.some(({ item }) => item.type === 11 && item.content.links?.some(link =>
