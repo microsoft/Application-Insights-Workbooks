@@ -50,24 +50,14 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(workbook.fallbackResourceIds, ['Azure Monitor']);
     });
 
-    it('prioritizes SOC and assurance workspaces while keeping costs opt-in', () => {
+    it('prioritizes SOC and assurance workspaces and loads reference panes on demand', () => {
         assert.deepEqual(find('estate_workspaces').content.links.map(link => link.subTarget),
             ['executive', 'score', 'soc', 'response', 'zerotrust', 'governance']);
         assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
-            { parameterName: 'EstateVisibleAppendixWorkspace', comparison: 'isEqualTo', value: 'cost' });
-        for (const [parameter, source] of [
-            ['EstateVisibleAppendixWorkspace', '{EstateWorkspace}'],
-            ['EstateVisibleCoverageView', '{EstateCoverageView}']
-        ]) {
-            const criteria = find('wkbk_main_param').content.parameters.find(p => p.name === parameter).criteriaData;
-            assert.equal(criteria[0].criteriaContext.leftOperand, 'EstateAppendix');
-            assert.equal(criteria[0].criteriaContext.rightVal, 'On');
-            assert.equal(criteria[0].criteriaContext.resultVal, source);
-            assert.equal(criteria[1].criteriaContext.resultVal, 'hidden');
-        }
+            { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: 'cost' });
         assert.equal(find('wkbk_main_param').content.parameters.find(p => p.name === 'EstateAppendix').value, 'Off');
         assert.deepEqual(find('estate_governance_sections').content.links.map(link => link.subTarget),
-            ['connectors', 'devops', 'compliance']);
+            ['connectors', 'devops', 'compliance', 'plans', 'settings', 'cost']);
         const links = find('estate_sections').content.links;
         assert.deepEqual(links.map(link => link.subTarget),
             ['posture', 'alerts', 'attackpath', 'findings', 'assessment']);
@@ -88,6 +78,61 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_cost_sections').content.links.map(link => link.subTarget),
             ['summary', 'breakdown', 'serverless', 'api', 'pricing']);
         assert.isFalse(entries.some(({ item }) => item.conditionalVisibility?.parameterName === 'tab'));
+    });
+
+    it('uses one live assurance tab strip to select each view directly', () => {
+        const parameters = find('wkbk_main_param').content.parameters;
+        assert.notInclude(parameters.map(parameter => parameter.name), 'EstateVisibleCoverageView');
+        assert.notInclude(parameters.map(parameter => parameter.name), 'EstateVisibleCostView');
+        const navigation = find('estate_governance_sections');
+        assert.isUndefined(navigation.conditionalVisibility);
+        assert.deepEqual(navigation.content.links.map(link => [link.cellValue, link.subTarget]), [
+            ['EstateCoverageView', 'connectors'], ['EstateCoverageView', 'devops'],
+            ['EstateCoverageView', 'compliance'], ['EstateCoverageView', 'plans'],
+            ['EstateCoverageView', 'settings'], ['EstateCoverageView', 'cost']
+        ]);
+        for (const [name, view] of [
+            ['estate_connector_inventory', 'connectors'], ['estate_devops_evidence', 'devops'],
+            ['estate_compliance', 'compliance'], ['estate_coverage', 'plans'],
+            ['estate_cspm_diagnostics', 'settings']
+        ]) {
+            assert.deepEqual(find(name).conditionalVisibility,
+                { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: view }, name);
+        }
+        assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
+            { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: 'cost' });
+        assert.equal(find('estate_cost_workspace').content.loadType, 'explicit');
+        assert.deepEqual(find('estate_appendix_navigation').conditionalVisibility,
+            { parameterName: 'EstateAppendix', comparison: 'isEqualTo', value: 'On' });
+        assert.include(find('estate_appendix_heading').content.json, 'remain available in Assurance & inventory');
+    });
+
+    it('hides cost planning outside Assurance even when the cost tab remains selected', () => {
+        const cost = entries.find(({ item }) => item.name === 'estate_cost_workspace');
+        const scope = cost.ancestors.find(item => item.name === 'estate_cost_workspace_scope');
+        assert.exists(scope);
+        assert.deepEqual(scope.conditionalVisibility,
+            { parameterName: 'EstateWorkspace', comparison: 'isEqualTo', value: 'governance' });
+        assert.deepEqual(cost.item.conditionalVisibility,
+            { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: 'cost' });
+        for (const workspace of ['executive', 'score', 'soc', 'response', 'zerotrust', 'governance']) {
+            for (const view of ['connectors', 'devops', 'compliance', 'plans', 'settings', 'cost']) {
+                const values = { EstateWorkspace: workspace, EstateCoverageView: view };
+                const visible = [scope, cost.item].every(item =>
+                    values[item.conditionalVisibility.parameterName] === item.conditionalVisibility.value);
+                assert.equal(visible, workspace === 'governance' && view === 'cost', `${workspace}/${view}`);
+            }
+        }
+        assert.equal(cost.item.content.loadType, 'explicit');
+    });
+
+    it('describes the executive appendix separately from Assurance reference tabs', () => {
+        const guidance = find('estate_scope_guide').content.json;
+        assert.include(guidance, 'Provider plans, CSPM settings, and cost planning are available in Assurance & inventory');
+        assert.include(guidance, 'optional executive appendix adds configuration evidence');
+        assert.notInclude(guidance, 'Configuration and costs are hidden');
+        assert.deepEqual(find('estate_appendix_toggle').content.links.map(link => link.linkLabel),
+            ['Executive appendix: off', 'Show executive appendix']);
     });
 
     it('opens with an executive briefing without replacing analyst workspaces', () => {
@@ -379,7 +424,19 @@ describe('Defender for Cloud Estate', () => {
         }
         assert.include(inventory.query, 'Other / not reported');
         assert.include(inventory.query, '"{EstateConnectorChartProvider:escape}"');
-        assert.equal(find('estate_connector_providers').content.exportParameterName, 'EstateConnectorChartProvider');
+        const chart = find('estate_connector_providers').content;
+        assert.equal(chart.exportParameterName, 'EstateConnectorChartProvider');
+        assert.equal(chart.exportFieldName, 'Provider');
+        assert.include(chart.query, 'by Provider, ScopeKind');
+        assert.equal(chart.chartSettings.xAxis, 'ScopeKind');
+        assert.deepEqual(chart.chartSettings.yAxis, ['Scopes']);
+        assert.equal(chart.chartSettings.group, 'Provider');
+        assert.isTrue(chart.chartSettings.showLegend);
+        assert.include(chart.chartSettings.seriesLabelSettings.map(series => series.seriesName), 'Other / not reported');
+        const colors = chart.chartSettings.seriesLabelSettings.map(series => series.color);
+        assert.equal(new Set(colors).size, colors.length);
+        assert.sameMembers(colors, ['blue', 'orange', 'green', 'purple', 'turquoise',
+            'redBright', 'greenDark', 'lightBlue', 'gray']);
         assert.include(find('estate_connectors_walkthrough').content.json, 'not proof of scanning success');
     });
 
@@ -423,15 +480,77 @@ describe('Defender for Cloud Estate', () => {
         assert.equal(find('attack_path_risk_categories').content.exportParameterName, 'SelectedAttackRisk');
     });
 
+    it('makes recommendation and finding narratives readable while retaining original properties', () => {
+        function renderNarrative(query, field, value) {
+            if (!['Description', 'Complete remediation'].includes(field)) return value;
+            const steps = query.split('\n').filter(line => line.startsWith('| extend Value = iff(IsNarrative, replace'));
+            assert.isNotEmpty(steps);
+            for (const step of steps) {
+                const regex = step.match(/replace\(@'([^']*)', (@'([^']*)'|("(?:[^"\\]|\\.)*")), Value\)/);
+                if (regex) {
+                    const flags = regex[1].match(/^\(\?([is]+)\)/);
+                    const pattern = flags ? regex[1].slice(flags[0].length) : regex[1];
+                    const replacement = regex[3] === undefined ? JSON.parse(regex[4]) :
+                        regex[3].replace(/\\(\d)/g, (_, group) => `$${group}`);
+                    value = value.replace(new RegExp(pattern, `g${flags ? flags[1] : ''}`), replacement);
+                    continue;
+                }
+                const literal = step.match(/replace_string\(Value, ("(?:[^"\\]|\\.)*"), ("(?:[^"\\]|\\.)*")\)/);
+                assert.exists(literal, step);
+                value = value.split(JSON.parse(literal[1])).join(JSON.parse(literal[2]));
+            }
+            return value;
+        }
+
+        for (const name of ['selected_recommendation_context', 'selected_finding_context']) {
+            const query = find(name).content.query;
+            assert.include(query, '| extend IsNarrative = Field in ("Description", "Complete remediation")');
+            assert.include(query, 'Properties = tostring(properties)');
+            assert.include(query, 'pack("Field", "Complete record properties (JSON)", "Value", Properties)');
+            assert.equal(renderNarrative(query, 'Description',
+                'First<br>second</br><p>third&nbsp;&amp; &lt;scope&gt;</p>'),
+            'First\nsecond\n\nthird & <scope>\n', name);
+            assert.equal(renderNarrative(query, 'Complete remediation',
+                `See <a class="doc" href='https://example.test/?a=1&amp;b=2'><strong>guide</strong></a> and ` +
+                '<a href=https://example.test/help>help</a>.'),
+            'See guide (https://example.test/?a=1&b=2) and help (https://example.test/help).', name);
+            assert.equal(renderNarrative(query, 'Description', 'Keep <resource> and x < 3 or x > 5.'),
+                'Keep <resource> and x < 3 or x > 5.', name);
+            const raw = '{"description":"First<br>second","url":"https://example.test/?a=1&amp;b=2"}';
+            assert.equal(renderNarrative(query, 'Complete record properties (JSON)', raw), raw, name);
+        }
+    });
+
+    it('explains empty attack-path type, risk, and instance results without implying the estate is clear', () => {
+        for (const [name, recovery] of [
+            ['attack_path_resource_type', 'Check the subscription scope'],
+            ['attack_path_risk_categories', 'Check the subscription scope'],
+            ['attack_path_list_summary', 'Clear the search'],
+            ['query - 30', 'Clear the filters or searches']
+        ]) {
+            const message = find(name).content.noDataMessage;
+            assert.isString(message, name);
+            assert.include(message, recovery, name);
+            assert.include(message, 'zero results do not prove', name);
+        }
+    });
+
     it('keeps CSPM attack-path search and entity selection scoped to the current investigation', () => {
         assert.equal(find('attack_path_instance_search').content.parameters[0].name, 'AttackPathInstanceSearch');
         assert.include(find('query - 30').content.query, '{AttackPathInstanceSearch:escape}');
         assert.include(find('attack_path_instance_completeness').content.query, '{AttackPathInstanceSearch:escape}');
+        for (const name of ['attack_path_search', 'attack_path_instance_search']) {
+            const entry = entries.find(({ item }) => item.name === name);
+            assert.isTrue(entry.ancestors.some(ancestor => ancestor.name === 'estate_attack_paths'));
+            assert.isFalse(entry.ancestors.some(ancestor => ancestor.name === 'estate_attack_hunt'));
+        }
         const parameters = find('attack_path_entity_search').content.parameters;
         assert.deepEqual(parameters.map(p => p.name),
             ['AttackEntitySearch', 'SelectedAttackEntity', 'SelectedAttackEntityId']);
         assert.include(parameters[1].query, '{AttackEntitySearch:escape}');
         assert.deepEqual(parameters[1].crossComponentResources, ['{subscriptions}']);
+        assert.deepEqual(find('attack_path_entity_search').conditionalVisibility,
+            { parameterName: 'apId', comparison: 'isNotEqualTo', value: '' });
         assert.equal(find('attack_path_entity_alerts_panel').conditionalVisibility.parameterName, 'apId');
         assert.equal(find('selected_attack_entity_alerts').conditionalVisibility.parameterName, 'SelectedAttackEntityId');
         const alerts = find('selected_attack_entity_alerts').content.query;
