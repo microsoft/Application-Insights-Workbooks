@@ -31,6 +31,13 @@ describe('Defender for Cloud Estate', () => {
         const parameters = entries.filter(({ item }) => item.type === 9)
             .flatMap(({ item }) => item.content.parameters);
         assert.equal(parameters.filter(p => p.type === 6 && p.name === 'subscriptions').length, 1);
+        const subscriptions = parameters.find(p => p.name === 'subscriptions');
+        assert.isTrue(subscriptions.isRequired);
+        assert.isTrue(subscriptions.multiSelect);
+        assert.equal(subscriptions.defaultValue, 'value::all');
+        assert.deepEqual(subscriptions.value, ['value::all']);
+        assert.include(subscriptions.typeSettings.additionalResourceOptions, 'value::all');
+        assert.isTrue(subscriptions.typeSettings.includeAll);
         assert.notInclude(parameters.map(p => p.name), 'Subscriptions');
         assert.notInclude(parameters.map(p => p.name), 'Subscription');
         assert.equal(new Set(parameters.map(p => p.name)).size, parameters.length);
@@ -184,11 +191,12 @@ describe('Defender for Cloud Estate', () => {
         assert.include(find('estate_company_assurance_limits').content.json, 'not a trend');
     });
 
-    it('counts accessible and selected subscription scopes separately and offers a scope reset', () => {
+    it('counts accessible and selected subscription scopes separately without a reset button', () => {
         assert.deepEqual(find('estate_accessible_subscriptions').content.crossComponentResources, ['value::tenant']);
         assert.deepEqual(find('estate_selected_subscriptions').content.crossComponentResources, ['{subscriptions}']);
-        assert.equal(find('estate_reset_scope').content.links[0].cellValue, 'subscriptions');
-        assert.equal(find('estate_reset_scope').content.links[0].subTarget, 'value::all');
+        assert.isFalse(entries.some(({ item }) => item.name === 'estate_reset_scope'));
+        assert.isFalse(entries.some(({ item }) => item.type === 11 && item.content.links?.some(link =>
+            link.cellValue === 'subscriptions' && link.subTarget === 'value::all')));
         assert.include(find('estate_scope_guide').content.json, 'Local searches and selections apply only inside that task');
     });
 
