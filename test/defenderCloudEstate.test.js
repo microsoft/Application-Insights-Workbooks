@@ -52,7 +52,7 @@ describe('Defender for Cloud Estate', () => {
 
     it('prioritizes SOC and assurance workspaces while keeping costs opt-in', () => {
         assert.deepEqual(find('estate_workspaces').content.links.map(link => link.subTarget),
-            ['executive', 'soc', 'response', 'zerotrust', 'governance']);
+            ['executive', 'score', 'soc', 'response', 'zerotrust', 'governance']);
         assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
             { parameterName: 'EstateVisibleAppendixWorkspace', comparison: 'isEqualTo', value: 'cost' });
         for (const [parameter, source] of [
@@ -98,11 +98,118 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_company_views').content.links.map(link => link.subTarget),
             ['briefing', 'priorities', 'assurance']);
         assert.deepEqual(find('estate_company_destinations').content.links.map(link => link.subTarget),
-            ['soc', 'response', 'zerotrust', 'governance']);
+            ['score', 'soc', 'response', 'zerotrust', 'governance']);
         const executive = entries.filter(({ ancestors }) => ancestors.some(a => a.name === 'estate_executive_workspace'));
         for (const { item } of executive.filter(({ item }) => item.type === 3)) {
             assert.deepEqual(item.content.crossComponentResources, ['{subscriptions}'], item.name);
         }
+    });
+
+    it('separates classic subscription score reporting from missing values and other models', () => {
+        assert.deepEqual(find('estate_score_workspace').conditionalVisibility,
+            { parameterName: 'EstateWorkspace', comparison: 'isEqualTo', value: 'score' });
+        assert.deepEqual(find('estate_score_views').content.links.map(link => link.subTarget),
+            ['subscriptions', 'controls', 'history']);
+        assert.include(find('estate_score_header').content.json, 'not the newer risk-based');
+        const score = find('estate_score_subscription_table').content;
+        assert.deepEqual(score.crossComponentResources, ['{subscriptions}']);
+        assert.include(score.query, 'join kind=leftouter');
+        assert.include(score.query, 'tolower(id) == strcat("/subscriptions/", tolower(subscriptionId), "/providers/microsoft.security/securescores/ascscore")');
+        assert.include(score.query, 'ScoreData = any(properties)');
+        assert.include(score.query, 'ScoreRecords > 1, "Multiple score records"');
+        assert.include(score.query, 'MaxPoints == 0, "No applicable maximum"');
+        assert.include(score.query, 'MaxPoints > 0 and CurrentPoints >= 0 and CurrentPoints <= MaxPoints');
+        assert.include(score.query, 'ReportedRatio between (0.0 .. 1.0)');
+        assert.include(score.query, 'iff(DataState == "Reported", 100.0 * ReportedRatio, real(null))');
+        assert.include(score.query, '| take 1000');
+        assert.isBelow(score.query.indexOf('EstateScoreSearch:escape'), score.query.indexOf('| take 1000'));
+        assert.includeDeepMembers(score.gridSettings.labelSettings,
+            [{ columnId: 'ScorePercent', label: 'Score (%)' }]);
+        const coverage = find('estate_score_coverage').content.query;
+        assert.include(coverage, 'WeightUsable = DataState == "Reported"');
+        assert.include(coverage, 'WeightedNumerator / UsableWeight');
+        assert.include(coverage, 'UsableWeight > 0');
+        assert.include(coverage, 'WeightedSubscriptions = countif(WeightUsable)');
+        assert.notInclude(coverage, 'EstateScoreSearch');
+        assert.notMatch(coverage, /\bavg\(/i);
+        assert.include(find('estate_score_match_count').content.query, 'MatchingSubscriptions = count()');
+        assert.notInclude(find('estate_score_match_count').content.query, '| take ');
+    });
+
+    it('keeps control evidence scoped and uses reported definition IDs rather than title matching', () => {
+        const controls = find('estate_score_control_table').content.query;
+        assert.include(controls, '/providers/microsoft.security/securescores/ascscore/securescorecontrols/');
+        assert.include(controls, 'EstateScoreSubscription:escape');
+        assert.include(controls, 'RawPointGap = iff(ValidScore, MaxPoints - CurrentPoints, real(null))');
+        assert.include(controls, 'DefinitionMaxPoints = todouble(properties.definition.properties.maxScore)');
+        assert.include(controls, 'Definitions unavailable / empty');
+        const evidence = find('estate_score_control_evidence').conditionalVisibility;
+        assert.deepEqual(evidence, { parameterName: 'EstateScoreControl', comparison: 'isNotEqualTo', value: '' });
+        const assessments = find('estate_score_assessments').content.query;
+        assert.include(assessments, 'where ControlId =~ "{EstateScoreControl:escape}"');
+        assert.include(assessments, 'RecommendationDefinition = RecommendationDefinitions limit 400');
+        assert.include(assessments, '/assessmentmetadata/([^/]+)$');
+        assert.include(assessments, 'on SubscriptionId, AssessmentKey');
+        assert.include(assessments, 'where State =~ "Unhealthy"');
+        assert.include(assessments, '| take 250');
+        assert.notInclude(find('estate_score_assessment_count').content.query, '| take ');
+    });
+
+    it('explicitly loads score history and filters scored subscriptions independently of the workspace location', () => {
+        const source = find('estate_score_history_source').content.parameters;
+        assert.deepEqual(source[0].crossComponentResources, ['value::all']);
+        assert.equal(source[0].name, 'EstateScoreWorkspace');
+        assert.deepEqual(JSON.parse(source[1].jsonData).map(option => option.value), ['7', '30', '90']);
+        const validation = find('estate_score_history_scope_validation').content.parameters[0];
+        assert.include(validation.query, 'id =~ "{EstateScoreWorkspace:escape}"');
+        assert.deepEqual(validation.crossComponentResources, ['value::all']);
+        assert.equal(find('estate_score_history_selected').conditionalVisibility.parameterName, 'EstateScoreWorkspaceAllowed');
+        assert.equal(find('estate_score_history_load').content.loadType, 'explicit');
+        assert.equal(find('estate_score_control_history_load').content.loadType, 'explicit');
+        const history = entries.filter(({ item, ancestors }) => item.type === 3 &&
+            ancestors.some(a => a.name === 'estate_score_history'));
+        assert.lengthOf(history, 6);
+        for (const { item } of history) {
+            assert.equal(item.content.queryType, 0, item.name);
+            assert.deepEqual(item.content.crossComponentResources, ['{EstateScoreWorkspace}'], item.name);
+            assert.include(item.content.query, 'SubscriptionId = tolower(SecureScoresSubscriptionId)', item.name);
+            assert.include(item.content.query, 'where SubscriptionId in~ ({subscriptions})', item.name);
+            assert.include(item.content.query, 'EstateScoreSubscription:escape', item.name);
+            assert.include(item.content.query, 'AssessedResourceId', item.name);
+            assert.notMatch(item.content.query, /union\s+isfuzzy|_SubscriptionId|\bTenantId\b/, item.name);
+        }
+        assert.include(find('estate_score_export_coverage').content.query, 'ExcludedScopeOrModel = countif(not(CanonicalScope))');
+        assert.include(find('estate_score_control_history').content.query, 'SecureScoreControls');
+        assert.notInclude(find('estate_score_daily_history').content.query, 'SecureScoreControls');
+    });
+
+    it('deduplicates history before daily sampling and preserves unknown gaps and comparable baselines', () => {
+        const daily = find('estate_score_daily_history').content.query;
+        assert.isBelow(daily.indexOf('arg_max(IsSnapshot, *) by SubscriptionId, TimeGenerated'),
+            daily.indexOf('arg_max(TimeGenerated, *) by SubscriptionId, Day'));
+        assert.include(daily, 'make-series ScorePercent = max(ScorePercent) default = real(null)');
+        assert.notMatch(daily, /series_fill|default\s*=\s*0|avg\(/i);
+        const movement = find('estate_score_movement').content.query;
+        assert.includeDeepMembers(find('estate_score_movement').content.gridSettings.labelSettings,
+            [{ columnId: 'Change7Pp', label: 'Observed 7-day change (pp)' }]);
+        assert.include(movement, 'TimeGenerated between (ago(14d) .. ago(7d))');
+        assert.include(movement, 'TimeGenerated between (ago(37d) .. ago(30d))');
+        assert.include(movement, 'LatestUtc >= ago(8d)');
+        assert.include(movement, 'LatestValid and Baseline7Valid');
+        assert.include(movement, 'LatestUtc > Baseline7Utc and LatestMax == Baseline7Max');
+        assert.include(movement, 'LatestUtc > Baseline30Utc and LatestMax == Baseline30Max');
+        assert.include(movement, 'LatestPercent - Baseline7Percent');
+        assert.include(movement, 'LatestPercent - Baseline30Percent');
+        assert.include(movement, 'Baseline7Utc, Baseline7Percent');
+        assert.include(movement, 'Maximum changed; review scope');
+        assert.notMatch(movement, /\/\s*Baseline(?:7|30)Percent/);
+        const controls = find('estate_score_control_history').content.query;
+        assert.include(controls, 'EstateScoreHistoryControlSearch:escape');
+        assert.notInclude(controls, 'EstateScoreControl:escape');
+        assert.include(controls, 'arg_min(TimeGenerated, *) by SubscriptionId, ControlId');
+        assert.include(controls, 'arg_max(TimeGenerated, *) by SubscriptionId, ControlId');
+        assert.include(controls, 'TimeGenerated > FirstUtc and MaxPoints == FirstMax');
+        assert.include(controls, 'iff(Comparable, round(ScorePercent - FirstPercent, 2), real(null))');
     });
 
     it('separates alert age from opt-in incident closure metrics and validates workspace scope', () => {
