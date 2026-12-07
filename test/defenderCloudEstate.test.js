@@ -325,8 +325,17 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('keeps information optional without removing headings or no-data messages', () => {
-        const toggle = find('additional_information_toggle').content.links;
-        assert.deepEqual(toggle.map(link => link.subTarget), ['On', 'Off']);
+        const toggleOn = find('additional_information_toggle_on');
+        const toggleOff = find('additional_information_toggle_off');
+        assert.deepEqual(toggleOn.conditionalVisibility,
+            { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On' });
+        assert.deepEqual(toggleOff.conditionalVisibility,
+            { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'Off' });
+        assert.deepEqual(toggleOn.content.links.map(({ linkLabel, subTarget, style }) =>
+            [linkLabel, subTarget, style]), [['Additional information: On', 'Off', 'primary']]);
+        assert.deepEqual(toggleOff.content.links.map(({ linkLabel, subTarget, style }) =>
+            [linkLabel, subTarget, style]), [['Additional information: Off', 'On', 'secondary']]);
+        assert.notInclude(JSON.stringify(workbook), '"style": "pills"');
         assert.isFalse(entries.some(({ item }) => item.conditionalVisibility?.parameterName === 'info'));
         const guidance = entries.find(({ item }) => item.name === 'cspm_overview_guidance');
         assert.isTrue(guidance.ancestors.some(parent =>
