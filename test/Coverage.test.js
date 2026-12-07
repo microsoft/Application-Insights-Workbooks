@@ -143,16 +143,16 @@ describe('Defender for Cloud Coverage workbook', () => {
 
     it('uses concise labels for Defender for Storage activity estimates', () => {
         const labels = findItem('queryAzureStorageActivity').content.gridSettings.labelSettings;
-        assert.deepEqual(labels.slice(-3).map(setting => setting.label), [
-            'Monthly transactions', 'Monthly uploaded', 'Monthly malware scanning'
+        assert.deepEqual(labels.map(setting => setting.label), [
+            'Subscription', 'Storage account', 'Estimated monthly transactions', 'Estimated monthly upload'
         ]);
+        assert.match(findItem('queryAzureStorageActivity').content.title, /30-day projection from trailing seven-day metrics/);
     });
 
     it('gives storage activity headings room while retaining automatic unit scaling', () => {
         const { gridSettings } = findItem('queryAzureStorageActivity').content;
         for (const [column, unit] of [
-            ['MonthlyTransactions', 17], ['MonthlyUploadedBytes', 2],
-            ['ModeledMonthlyMalwareScanningBytes', 2]
+            ['MonthlyTransactions', 17], ['MonthlyUploadedBytes', 2]
         ]) {
             const formatter = gridSettings.formatters.find(entry => entry.columnMatch === column);
             const label = gridSettings.labelSettings.find(entry => entry.columnId === column).label;
@@ -164,14 +164,21 @@ describe('Defender for Cloud Coverage workbook', () => {
         assert.isAtLeast(parseInt(account.formatOptions.customColumnWidthSetting, 10), 24);
     });
 
-    it('does not show extra guidance for the storage activity parameters', () => {
+    it('hides the storage resource scope and removes the modeled malware scanning cap', () => {
         const parameters = findItem('storageActivityParameters').content.parameters;
-        const cap = parameters.find(parameter => parameter.name === 'ModeledScanningCapGB');
-        assert.equal(cap.label, 'Activity model cap (GB/month/account)');
-        assert.notProperty(cap, 'description');
-        const info = findItem('infoText').content.json;
-        assert.notInclude(info, 'The Activity monitoring table samples seven days');
-        assert.notInclude(info, 'The cap is already expressed in GB/month/account');
+        assert.lengthOf(parameters, 1);
+        assert.equal(parameters[0].name, 'Storage');
+        assert.isTrue(parameters[0].isHiddenWhenLocked);
+        assert.deepEqual(parameters[0].crossComponentResources, ['{Subscriptions}']);
+        assert.notInclude(JSON.stringify(workbook), 'ModeledScanningCapGB');
+        assert.notInclude(JSON.stringify(workbook), 'ModeledMonthlyMalwareScanningBytes');
+        assert.include(findItem('storageActivityEstimateNote').content.json,
+            'not whether Defender malware scanning is enabled or has completed');
+        const schema = JSON.parse(fs.readFileSync(path.join('schema', 'workbook.json'), 'utf8'));
+        const items = ['storageActivityParameters', 'storageActivityEstimateNote', 'queryAzureStorageActivity']
+            .map(name => findItem(name));
+        const result = new Validator().validate({ version: workbook.version, items }, schema);
+        assert.isEmpty(result.errors, result.errors.map(error => error.toString()).join('\n'));
     });
 
     it('adds Kubernetes posture and scanning checks to Azure Containers details', () => {
@@ -1262,7 +1269,7 @@ describe('Defender for Cloud Coverage workbook', () => {
 
     describe('Defender for APIs', () => {
         const apiItemNames = [
-            'apiCoverageHeading', 'queryAzureApiSubscriptionCoverage', 'apiServiceSelection',
+            'apiCoverageHeading', 'queryAzureApiSubscriptionCoverage', 'apiSelectedServiceParameters',
             'queryAzureApiServices', 'apiServiceSelectionHint',
             'apiLiveSources', 'apiLivePaginationNote', 'queryAzureApiInventory'
         ];
@@ -1308,14 +1315,37 @@ describe('Defender for Cloud Coverage workbook', () => {
             for (const name of ['apiLiveSources', 'apiLivePaginationNote', 'queryAzureApiInventory']) {
                 assert.deepInclude(findItem(name).conditionalVisibilities, readyGate, name);
             }
-            const { parameters } = findItem('apiServiceSelection').content;
-            const services = parameters.find(parameter => parameter.name === 'CoverageApiServices');
+            assert.notExists(findItem('apiServiceSelection'));
+            const { parameters } = findItem('apiSelectedServiceParameters').content;
             const ready = parameters.find(parameter => parameter.name === 'CoverageApiSingleReady');
-            assert.deepEqual(services.crossComponentResources, ['{Subscriptions}']);
-            assert.equal(services.typeSettings.selectAllValue, '*');
-            assert.include(ready.query, 'MatchingServices == 1');
-            assert.include(ready.query, 'ServiceId =~ "{CoverageApiSelectedApim}"');
-            assert.include(ready.query, 'DetailSubscription =~ "{CoverageApiSubscription}"');
+            const services = findItem('queryAzureApiServices').content;
+            assert.equal(services.exportParameterName, 'selectedApiRow');
+            assert.equal(services.exportDefaultValue, '{"Kind":"Unselected"}');
+            assert.notEqual(services.exportMultipleValues, true);
+            assert.equal(ready.value, '0');
+            const selectedApim = parameters.find(parameter => parameter.name === 'CoverageApiSelectedApim');
+            const selectedSubscription = parameters.find(parameter => parameter.name === 'CoverageApiSubscription');
+            assert.include(selectedApim.query, '| extend SelectedId = iff(IsSelected == 1, tostring(id),');
+            assert.include(selectedApim.query, '| summarize arg_max(IsSelected, SelectedId)');
+            assert.include(selectedApim.query, 'coalesce(SelectedId, "/subscriptions/00000000-0000-0000-0000-000000000000/resourceGroups/unselected/providers/Microsoft.ApiManagement/service/unselected")');
+            assert.include(selectedSubscription.query, '| extend SelectedSubscription = iff(IsSelected == 1, tostring(subscriptionId),');
+            assert.include(selectedSubscription.query, '| summarize arg_max(IsSelected, SelectedSubscription)');
+            assert.include(selectedSubscription.query, 'coalesce(SelectedSubscription, "00000000-0000-0000-0000-000000000000")');
+            assert.include(ready.query, '| summarize matchingServices = count()');
+            assert.include(ready.query, 'iff(matchingServices == 1, "1", "0")');
+            for (const parameter of parameters) {
+                assert.match(parameter.query, /^resources\n/);
+                assert.notMatch(parameter.query, /^\s*let\s/m);
+                assert.include(parameter.query, '| extend selected = dynamic({selectedApiRow})');
+                assert.include(parameter.query, 'id =~ tostring(selected.ServiceId) and subscriptionId =~ tostring(selected.subscriptionId)');
+                if (parameter.name === 'CoverageApiSingleReady') {
+                    assert.include(parameter.query, '| where id =~ tostring(selected.ServiceId)');
+                } else {
+                    assert.include(parameter.query, '| extend IsSelected = iff(');
+                }
+                assert.include(parameter.query, 'strcat("/subscriptions/", subscriptionId) in~ ({Subscriptions})');
+                assert.deepEqual(parameter.crossComponentResources, ['{Subscriptions}']);
+            }
         });
 
         it('counts API relative coverage only for explicitly reported subscription pricing', () => {
@@ -1349,7 +1379,8 @@ describe('Defender for Cloud Coverage workbook', () => {
 
         it('keeps API service assessment summaries compact and displays zero when no assessments are returned', () => {
             const { query, gridSettings } = findItem('queryAzureApiServices').content;
-            assert.equal(findItem('queryAzureApiServices').content.title, 'API Management services');
+            assert.equal(findItem('queryAzureApiServices').content.title,
+                'Select an API Management service to view its API inventory and Defender collection details');
             assert.include(query, '| summarize ReportedAssessments = count() by ServiceId');
             assert.include(query, 'ReportedAssessments = coalesce(ReportedAssessments, long(0))');
             for (const column of ['Onboarded', 'NotOnboarded', 'NotApplicable']) {
