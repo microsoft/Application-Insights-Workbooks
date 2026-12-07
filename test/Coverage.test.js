@@ -109,7 +109,7 @@ describe('Defender for Cloud Coverage workbook', () => {
                     assert.equal(rules.find(rule => rule.operator === 'Default').representation, 'gray', plan);
                 }
                 const relative = findItem(`${environment} percentage`).content;
-                assert.include(relative.title, 'reported plans only');
+                assert.notInclude(relative.title, 'reported plans only');
                 const merge = JSON.parse(relative.query);
                 for (const column of merge.projectRename) {
                     assert.equal(column.fromId, merge.merges[0].id, column.mergedName);
@@ -144,22 +144,23 @@ describe('Defender for Cloud Coverage workbook', () => {
     it('uses concise labels for Defender for Storage activity estimates', () => {
         const labels = findItem('queryAzureStorageActivity').content.gridSettings.labelSettings;
         assert.deepEqual(labels.map(setting => setting.label), [
-            'Subscription', 'Storage account', 'Estimated monthly transactions', 'Estimated monthly upload'
+            'Subscription', 'Storage account', 'Estimated monthly transactions (transactions)', 'Estimated monthly upload'
         ]);
-        assert.match(findItem('queryAzureStorageActivity').content.title, /30-day projection from trailing seven-day metrics/);
+        assert.equal(findItem('queryAzureStorageActivity').content.title, 'Estimated storage activity');
     });
 
-    it('gives storage activity headings room while retaining automatic unit scaling', () => {
+    it('automatically sizes the transactions column while retaining automatic unit scaling', () => {
         const { gridSettings } = findItem('queryAzureStorageActivity').content;
         for (const [column, unit] of [
             ['MonthlyTransactions', 17], ['MonthlyUploadedBytes', 2]
         ]) {
             const formatter = gridSettings.formatters.find(entry => entry.columnMatch === column);
-            const label = gridSettings.labelSettings.find(entry => entry.columnId === column).label;
-            assert.match(formatter.formatOptions.customColumnWidthSetting, /^\d+ch$/);
-            assert.isAtLeast(parseInt(formatter.formatOptions.customColumnWidthSetting, 10), label.length + 4);
             assert.equal(formatter.numberFormat.unit, unit);
         }
+        const transactions = gridSettings.formatters.find(entry => entry.columnMatch === 'MonthlyTransactions');
+        assert.notProperty(transactions.formatOptions || {}, 'customColumnWidthSetting');
+        const upload = gridSettings.formatters.find(entry => entry.columnMatch === 'MonthlyUploadedBytes');
+        assert.equal(upload.formatOptions.customColumnWidthSetting, '30ch');
         const account = gridSettings.formatters.find(entry => entry.columnMatch === 'Name');
         assert.isAtLeast(parseInt(account.formatOptions.customColumnWidthSetting, 10), 24);
     });
@@ -397,7 +398,7 @@ describe('Defender for Cloud Coverage workbook', () => {
             assert.notExists(findItem(workbook.items[index].name, findItem('Azure').content.items));
         }
         assert.equal(workbook.items[relative].content.title,
-            'Relative coverage across Azure subscriptions (reported plans only)');
+            'Relative coverage across Azure subscriptions');
         assert.equal(workbook.items[absolute].content.title, 'Absolute coverage across Azure subscriptions');
         const schema = JSON.parse(fs.readFileSync(path.join('schema', 'workbook.json'), 'utf8'));
         const result = new Validator().validate({
