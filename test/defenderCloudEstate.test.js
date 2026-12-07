@@ -278,7 +278,10 @@ describe('Defender for Cloud Estate', () => {
         assert.include(coverage, '/providers/microsoft.security/securescores/ascscore');
         assert.notMatch(coverage, /\bavg\(/i);
         const comparison = find('estate_company_subscriptions').content;
-        assert.include(comparison.query, 'ScoreEvidence = iff(ScoreRecords > 0');
+        assert.notInclude(comparison.query, 'ScoreEvidence');
+        assert.notInclude(comparison.query, 'ScoreRecords = countif(IsSubscriptionScore');
+        assert.notInclude(comparison.gridSettings.labelSettings.map(column => column.label),
+            'Score evidence');
         assert.include(comparison.query, '| take 100');
         assert.equal(comparison.exportParameterName, 'EstateReviewSubscription');
         assert.equal(comparison.exportDefaultValue, 'All');
