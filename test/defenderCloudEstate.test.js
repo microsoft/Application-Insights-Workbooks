@@ -288,6 +288,17 @@ describe('Defender for Cloud Estate', () => {
         assert.deepInclude(scoreBar.formatOptions, { min: 0, max: 100, palette: 'redGreen' });
         assert.equal(scoreBar.numberFormat.options.maximumFractionDigits, 1);
         assert.equal(scoreBar.numberFormat.emptyValCustomText, 'Not reported');
+        for (const [field, palette] of [['UrgentAlerts', 'red'], ['ActiveAlerts', 'blue']]) {
+            const bar = comparison.gridSettings.formatters.find(column => column.columnMatch === field);
+            assert.exists(bar, field);
+            assert.equal(bar.formatter, 8, field);
+            assert.equal(bar.formatOptions.min, 0, field);
+            assert.notProperty(bar.formatOptions, 'max', field);
+            assert.equal(bar.formatOptions.palette, palette, field);
+            assert.equal(bar.numberFormat.options.maximumFractionDigits, 0, field);
+            assert.include(comparison.query, `${field} = coalesce(${field}, 0)`);
+        }
+        assert.include(find('estate_company_comparison_guide').content.json, 'Each count column scales separately');
         assert.include(comparison.query, 'ScorePercent = round(ScorePercent, 1)');
         assert.notMatch(comparison.query, /coalesce\(ScorePercent,\s*0/i);
         assert.include(comparison.query, '| take 100');
