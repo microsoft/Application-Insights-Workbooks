@@ -89,7 +89,7 @@ Plan, server plan, serverless, API, and discount inputs model a scenario; they a
 
 Prices are a pinned commercial-cloud USD retail snapshot, not automatically refreshed rates, actual billing, or a quote. Server and API plan identifiers select rates directly from that snapshot in the cost queries; an unrecognized plan remains unpriced. The verification date, source links, hourly conversion, and exclusions are visible in the workbook. Review **Pricing & assumptions** before making financial decisions. Sovereign-cloud rates, negotiated rates (unless explicitly modeled), trials, overages, and excluded products can materially change actual charges.
 
-The Estimate summary presents known cost components in a flat per-cloud grid beside the chart; this avoids hierarchical grouping on the merged multi-cloud results.
+The Estimate summary presents the known-cost subtotal across clouds, with expandable provider rows, beside the per-cloud chart. The provider breakdown remains explicit in the grid and the dedicated Cloud breakdown tabs.
 
 Azure inventory aggregation replaces repeated resource self-joins from the source with a per-subscription aggregation, retaining the pricing and serverless expressions. AKS vCPU estimation infers cores from VM-size names and reported pool counts. Unrecognized or missing pool quantities are reported as **Unpriced AKS pools** in the summary and Azure breakdown; the known subtotal remains partial.
 

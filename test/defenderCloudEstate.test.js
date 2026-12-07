@@ -490,11 +490,19 @@ describe('Defender for Cloud Estate', () => {
             assert.include(sum, `iff(countif(isnull(${column})) > 0, real(null), sum(${column}))`);
         }
         const totalGrid = find('Grand total').content;
-        assert.equal(totalGrid.title, 'Known cost components by cloud (USD)');
+        assert.equal(totalGrid.title, 'Known costs across cloud providers (USD)');
         assert.equal(totalGrid.query, find('estate_cost_by_cloud').content.query);
-        assert.isUndefined(totalGrid.gridSettings.hierarchySettings);
+        assert.deepEqual(totalGrid.gridSettings.hierarchySettings, {
+            treeType: 1,
+            groupBy: ['Cloud Environment'],
+            expandTopLevel: false,
+            finalBy: 'Cloud'
+        });
         assert.isAbove(totalGrid.gridSettings.formatters.length, 1);
         assert.equal(totalGrid.gridSettings.formatters.find(f => f.columnMatch === 'Cloud').formatter, 1);
+        for (const name of ['pricing grid sum', 'aws pricing grid sum', 'gcp pricing grid sum']) {
+            assert.include(find(name).content.query, "['Cloud Environment'] = 'All'");
+        }
         checkRates(find('Defender for APIs subscription costs').content.query, 'Cost_azureAPIPlanVal', apiRates);
         const merge = JSON.parse(find('pricing grid with total hidden').content.query);
         assert.equal(merge.projectRename.find(column => column.mergedName === 'Servers').originalName,
