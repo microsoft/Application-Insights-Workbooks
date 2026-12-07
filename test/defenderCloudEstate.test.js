@@ -43,9 +43,24 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(workbook.fallbackResourceIds, ['Azure Monitor']);
     });
 
-    it('separates SOC, governance and cost workspaces with task-level navigation', () => {
+    it('prioritizes SOC and assurance workspaces while keeping costs opt-in', () => {
         assert.deepEqual(find('estate_workspaces').content.links.map(link => link.subTarget),
-            ['executive', 'soc', 'governance', 'cost']);
+            ['executive', 'soc', 'response', 'zerotrust', 'governance']);
+        assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
+            { parameterName: 'EstateVisibleAppendixWorkspace', comparison: 'isEqualTo', value: 'cost' });
+        for (const [parameter, source] of [
+            ['EstateVisibleAppendixWorkspace', '{EstateWorkspace}'],
+            ['EstateVisibleCoverageView', '{EstateCoverageView}']
+        ]) {
+            const criteria = find('wkbk_main_param').content.parameters.find(p => p.name === parameter).criteriaData;
+            assert.equal(criteria[0].criteriaContext.leftOperand, 'EstateAppendix');
+            assert.equal(criteria[0].criteriaContext.rightVal, 'On');
+            assert.equal(criteria[0].criteriaContext.resultVal, source);
+            assert.equal(criteria[1].criteriaContext.resultVal, 'hidden');
+        }
+        assert.equal(find('wkbk_main_param').content.parameters.find(p => p.name === 'EstateAppendix').value, 'Off');
+        assert.deepEqual(find('estate_governance_sections').content.links.map(link => link.subTarget),
+            ['connectors', 'devops', 'compliance']);
         const links = find('estate_sections').content.links;
         assert.deepEqual(links.map(link => link.subTarget),
             ['posture', 'alerts', 'attackpath', 'findings', 'assessment']);
@@ -76,11 +91,59 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_company_views').content.links.map(link => link.subTarget),
             ['briefing', 'priorities', 'assurance']);
         assert.deepEqual(find('estate_company_destinations').content.links.map(link => link.subTarget),
-            ['soc', 'governance', 'cost']);
+            ['soc', 'response', 'zerotrust', 'governance']);
         const executive = entries.filter(({ ancestors }) => ancestors.some(a => a.name === 'estate_executive_workspace'));
         for (const { item } of executive.filter(({ item }) => item.type === 3)) {
             assert.deepEqual(item.content.crossComponentResources, ['{subscriptions}'], item.name);
         }
+    });
+
+    it('separates alert age from opt-in incident closure metrics and validates workspace scope', () => {
+        assert.include(find('estate_response_alert_age').content.query, 'Unknown / invalid timestamp');
+        assert.include(find('estate_response_alert_age').content.query, 'GeneratedUtc <= now()');
+        assert.include(find('estate_response_oldest_alerts').content.query, '| take 100');
+        const source = find('estate_response_source').content.parameters;
+        assert.equal(source.find(p => p.name === 'EstateIncidentCohort').value, 'dfc');
+        assert.deepEqual(source[0].crossComponentResources, ['{subscriptions}']);
+        const validation = find('estate_response_scope_validation').content.parameters[0];
+        assert.include(validation.query, 'id =~ "{EstateSentinelWorkspace:escape}"');
+        assert.deepEqual(validation.crossComponentResources, ['{subscriptions}']);
+        assert.equal(find('estate_response_workspace_selected').conditionalVisibility.parameterName,
+            'EstateResponseWorkspaceAllowed');
+        assert.equal(find('estate_response_load_metrics').content.loadType, 'explicit');
+        const metrics = find('estate_response_closure_metrics').content;
+        assert.equal(metrics.queryType, 0);
+        assert.deepEqual(metrics.crossComponentResources, ['{EstateSentinelWorkspace}']);
+        assert.isBelow(metrics.query.indexOf('arg_max(TimeGenerated, *) by TenantId, IncidentName'),
+            metrics.query.indexOf('ClosedTime between (ago(30d) .. now())'));
+        assert.include(metrics.query, 'ClosedTime >= CreatedTime and ClosedTime <= now()');
+        assert.include(metrics.query, 'where Status =~ "Closed"');
+        assert.include(metrics.query, 'Unavailable - no valid samples');
+        assert.include(metrics.query, 'real(null)');
+        assert.include(metrics.query, 'iff(ValidSamples > 0, round(MeanClosureHours, 2), real(null))');
+        assert.notInclude(metrics.query, 'FirstModifiedTime');
+        assert.include(metrics.query, 'set_has_element(Products, "Azure Security Center")');
+        assert.include(find('estate_response_incident_contract').content.json, 'not verified resolution');
+        const cohort = find('estate_response_cohort_coverage').content.query;
+        assert.include(cohort, 'MatchingDefenderLabels = countif(IsDefender)');
+        assert.include(cohort, 'MissingOrEmptyProductArrays = countif');
+        assert.notInclude(cohort, '| where "{EstateIncidentCohort:escape}"');
+        const closed = find('estate_response_closed_incidents').content;
+        assert.include(closed.query, 'ClosedTime between (ago(30d) .. now())');
+        assert.include(closed.query, 'IncidentUrl startswith "https://"');
+        assert.include(closed.query, '| take 100');
+    });
+
+    it('makes Zero Trust a transparent evidence crosswalk rather than an invented assessment', () => {
+        const copy = find('estate_zt_crosswalk').content.json;
+        for (const pillar of ['Identity', 'Devices', 'Network', 'Data', 'Infrastructure', 'SecOps', 'AI']) {
+            assert.include(copy, `| ${pillar} |`);
+        }
+        assert.include(copy, 'not assessed');
+        assert.include(copy, 'ZeroTrustAssessment:Infrastructure');
+        assert.include(find('estate_zt_principles').content.json, 'editorial guidance');
+        assert.include(find('estate_zt_principles').content.json, 'https://github.com/microsoft/zerotrustassessment');
+        assert.include(find('estate_zt_sources').content.json, 'does not grant consent');
     });
 
     it('distinguishes reporting gaps and reported subscription scores in the briefing', () => {

@@ -1,29 +1,55 @@
 # Defender for Cloud Estate workbook
 
-[DefenderForCloudEstate.workbook](./DefenderForCloudEstate.workbook) brings posture, alert investigation, coverage, attack paths, remediation, findings, regulatory compliance, and cost estimation into one read-only workbook. The standalone source workbooks remain available. Native Azure Workbook controls inherit the portal theme, with a small original Ninja Cat-inspired shield and optional field-guide tips. Provider accents identify platforms, not security health.
+[DefenderForCloudEstate.workbook](./DefenderForCloudEstate.workbook) is a read-only security operations and executive assurance report. It connects reported posture, alerts, attack paths, remediation, findings, regulatory compliance, response performance, and Zero Trust evidence. Native Azure Workbook controls inherit the portal theme. The primary navigation follows the Coverage workbook's shared-scope and task-tab approach, but prioritizes security decisions rather than plans and pricing. Configuration and financial planning remain optional references, hidden by default. Standalone source workbooks remain available.
 
 Select subscriptions once at the top. Separate counts show accessible subscriptions in the current directory and selected subscriptions; **Reset scope** restores all accessible subscriptions. These scopes respect the signed-in account's access and do not enumerate other directories. Local searches and selections remain local to each task; resetting subscription scope does not reset local filters or cost assumptions.
 
 | Workspace | Task tabs |
 |---|---|
-| **Executive overview** (default) | Company briefing, Action priorities, Evidence & assurance |
-| **SOC & posture** | Security posture, Alerts, Attack paths, Findings, Remediation |
-| **Coverage & compliance** | Connected estate, Provider plans, CSPM settings, DevOps evidence, Regulatory compliance |
-| **Cost & labs** | Estimate summary, Cloud breakdown, Serverless, API planning lab, Pricing & assumptions |
+| **Executive briefing** (default) | Company briefing, Action priorities, Evidence & assurance |
+| **Posture & investigations** | Security posture, Alerts, Attack paths, Findings, Remediation |
+| **Response performance** | Defender alert backlog, optional Sentinel incident closure metrics |
+| **Zero Trust evidence** | Principles & decisions, Pillar crosswalk & gaps |
+| **Assurance & inventory** | Connected estate, DevOps evidence, Regulatory compliance |
+| **Optional appendix** (off by default) | Provider plans, CSPM settings, Cost planning reference |
 
 Attack paths has **Hunt**, **Resources & alerts**, and **Graph** views that preserve the selected path. Remediation separates affected-resource investigation from governance matching. Provider coverage adds a workload selector to avoid rendering every Azure, AWS, and GCP detail table at once. Regulatory compliance retains its overview, workloads, controls, configuration, and opt-in history views. Larger source dashboards and cost estimation are explicitly loaded on demand.
 
 ## From leadership briefing to investigation
 
-Start with **Executive overview** to assess the selected, accessible estate without treating missing data as healthy or combining unrelated signals into an invented company score.
+Start with **Executive briefing** to assess the selected, accessible estate without treating missing data as healthy or combining unrelated signals into an invented company score.
 
 - **Company briefing** separates active detections, unhealthy recommendations, attack-path records, and subscription-standard records with failed controls. Reporting counts use selected visible subscriptions as the denominator. The subscription comparison shows only the exact reported subscription `ascScore`, not an average of cloud or connector scores. It shows the first 100 subscriptions, ordered by high/critical active alert records and unhealthy recommendation records; server-side name/ID search filters this comparison only.
 - **Action priorities** shows an unhealthy-recommendation queue, bounded to 100 records with an uncapped matching-record count. Selecting a subscription in the comparison focuses this queue; clearing focus uses all globally selected subscriptions. Recognized risk levels take precedence over severity for ordering. Exact reported Azure resource IDs are linked; missing or non-Azure IDs never become guessed Azure links.
 - **Evidence & assurance** brings together reported standard failures, Azure pricing configuration, and connector provisioning. It explains overlap, missing-data interpretation, and the difference between reported configuration, scanning effectiveness, certification, and business risk.
 
-The CISO can use the briefing to identify decisions and evidence gaps; a SOC analyst can continue into alert, path, finding, and resource investigation; a platform owner can validate plan and connector configuration; and a financial stakeholder can model scenarios in **Cost & labs**. Workspace changes preserve local task filters. The executive subscription focus does not change the global scope or other workspaces.
+The CISO can use the briefing to identify decisions and evidence gaps; a SOC analyst can continue into alert, path, finding, and resource investigation; and a platform owner can validate connector configuration. Workspace changes preserve local task filters. The executive subscription focus does not change the global scope or other workspaces. Enable **Show appendix** only when configuration or financial references are needed; it does not change Defender settings.
 
-This is a current Resource Graph snapshot, not an independent security audit, complete company inventory, business-impact assessment, or historical trend. Retrieval time is not source freshness. Counts overlap and must not be added as unique incidents, resources, or controls. Missing score/recommendation/compliance records require scope, access, and reporting checks. Validate ownership, exceptions, business criticality, and due dates in your authoritative systems; the workbook creates no assignments.
+The core report is a current Resource Graph snapshot, not an independent security audit, complete company inventory, business-impact assessment, or historical trend. Retrieval time is not source freshness. Counts overlap and must not be added as unique incidents, resources, or controls. Missing score/recommendation/compliance records require scope, access, and reporting checks. Validate ownership, exceptions, business criticality, and due dates in your authoritative systems; the workbook creates no assignments.
+
+## Response performance and MTTR boundaries
+
+**Defender alert backlog** uses the global subscription scope, independent of the local Alerts filters. It reports active alert age bands, missing/invalid generation timestamps, and the oldest 100 valid timestamps with reported HTTPS investigation links. Age since reported alert generation is not MTTR, time to detect, human response, or remediation duration.
+
+**Incident closure metrics** is opt-in. Select one Log Analytics workspace, choose the incident cohort, and explicitly load queries. The picker discovers workspaces in selected subscriptions; a separate Resource Graph membership check hides the metric group if a stale workspace leaves the selected scope. The workspace must have Sentinel `SecurityIncident` data and the user must have Logs access. Discovery is not proof that Sentinel or the table is enabled.
+
+**Incident scope is separate:** records belong to the selected workspace, not necessarily the globally selected Defender resources. The report does not join incidents to affected subscriptions. The default cohort requires exact `AdditionalData.alertProductNames` values `Azure Security Center` or `Microsoft Defender for Cloud`; unlabeled, differently labeled, or missing-product incidents are excluded. Mixed-product incidents are included if either label is present. Choosing **All workspace incidents** intentionally broadens the cohort and is not a Defender-only measure.
+
+The [documented incident-metric model](https://learn.microsoft.com/azure/sentinel/manage-soc-with-incident-metrics) is used with these explicit boundaries:
+
+- Read update records from the last 90 days and select the latest observed row per `TenantId` and `IncidentName` before applying the closure filter.
+- Measure elapsed wall-clock hours from `CreatedTime` to last `ClosedTime` for latest-state Closed incidents whose closure is in the last 30 days. Report sample count, mean, median, P90, and invalid/missing timestamp counts.
+- Exclude negative, future, or missing timestamps from durations. With no valid samples, durations are null and status is unavailable, not zero. Reopened incidents whose latest state is open are excluded from closure metrics.
+- Report the observed New/Active backlog, missing owner ID/UPN, and age over seven days separately. Older untouched incidents outside retained update history are absent; this is not a complete backlog.
+- Inspect the first 100 recent closed incident records and their reported HTTPS links. A time-to-close proxy often called MTTR is not proof of resolution, containment, recovery, resource remediation, or analyst effort. `FirstModifiedTime` may be automation and is not presented as human triage time.
+
+Retention, late ingestion, missing integrations, product labels, and the 90-day history window can bias all incident measures. Query/table/access failures must be resolved, not treated as zero. Scope, cohort and window are shown next to the explicit load control.
+
+## Zero Trust alignment
+
+The workbook links to [microsoft/zerotrustassessment](https://github.com/microsoft/zerotrustassessment), using **verify explicitly**, **least privilege**, and **assume breach** as review questions. Its seven current pillars (Identity, Devices, Network, Data, Infrastructure, SecOps, AI) are an editorial evidence crosswalk, not imported assessment results, test mappings, maturity grades, or certification.
+
+Cloud posture and SOC evidence cannot establish all identity, device, data-governance, network, or AI controls. The crosswalk calls out authoritative systems and unassessed gaps rather than marking them healthy. The reference assessment's Infrastructure scope uses accessible subscriptions tagged `ZeroTrustAssessment:Infrastructure`; this workbook instead uses its subscription selector. The project is community-maintained, not a supported Microsoft product. No module is installed, script executed, consent granted, subscription tagged, or assessment report uploaded/imported. Review the linked project's current prerequisites, scope and permissions before running it separately.
 
 **Additional information** is on by default and controls optional walkthroughs across all workspaces, including compliance setup tips and cost guidance. Headings, safety and pricing caveats, selection prompts, and no-data messages remain visible when optional information is off.
 
@@ -33,7 +59,7 @@ For attack paths, select risk, type, and instance cards to investigate; use the 
 
 **Connected estate** includes Azure subscription rows and reported AWS, GCP, GitHub, Azure DevOps, GitLab, JFrog, Docker Hub, and other connector rows. A selectable provider chart filters the searchable 250-row inventory. Connector counts are not counts of every external account or repository. Scope links open exact reported Azure resource IDs; raw offerings remain inspectable. Secure Score stays at its reported scope rather than being fabricated per connector.
 
-## Cost estimation and labs
+## Optional configuration and cost appendix
 
 The cost integration uses the subscription-scoped engine from #3255, with namespaced `Cost_` parameters. Its tenant-wide fallback is intentionally excluded so cost inventory cannot bypass the shared subscription selector. Select smaller subscription batches if Resource Graph limits prevent a full-estate estimate.
 
@@ -60,4 +86,4 @@ From the repository root:
 npm test -- test/defenderCloudEstate.test.js test/jsonValidationTest.js --grep "Defender for Cloud Estate|Validating Workbooks" --timeout 30000
 ```
 
-Use the [testing guide](../../../Documentation/Testing.md) to import the workbook in Advanced Mode into a new unsaved workbook, preserving existing work. Test subscription changes and reset across all four workspaces, both subscription counts, on-demand loading, information toggles, risk and entity selection, alert search and evidence, resource/alert links, provider chart selection and search, coverage workloads, and compliance scope, controls, and history. In Executive overview, check missing evidence, zero and populated results, subscription search, queue focus/clear, a focused subscription removed from global scope, and resource links. For costs, compare summary and breakdown, change plan and discount inputs, check serverless unknowns, and apply an API lab choice without changing Azure configuration. Schema and Kusto parsing do not prove Azure execution, rendering, numeric accuracy, or responsiveness. Access, available data, and supported capabilities vary by tenant. Do not publish tenant findings or resource identifiers in screenshots.
+Use the [testing guide](../../../Documentation/Testing.md) to import the workbook in Advanced Mode into a new unsaved workbook, preserving existing work. Test global scope/reset, all primary tabs, appendix off/on, information toggles, existing investigations, and compliance. In Executive briefing, test missing/zero/populated evidence, search, focus/clear and resource links. In Response performance, test missing/future alert timestamps, absent/unauthorized Logs tables, both product cohorts, empty/valid/invalid closure samples, duplicate incident updates, reopened incidents, scope changes removing a selected workspace, and reported incident links. Verify the displayed closure definition and counts against raw incident records; never substitute alert age for MTTR. For the optional appendix, compare cost summary/breakdown and unpriced inputs without changing Azure configuration. Schema and synthetic Kusto binding do not prove service execution, rendering, numerical accuracy, or responsiveness. Access, available data, retention and supported capabilities vary by tenant. Do not publish tenant findings or resource identifiers in screenshots.
