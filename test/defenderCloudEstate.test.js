@@ -1,0 +1,649 @@
+const assert = require('chai').assert;
+const fs = require('fs');
+const path = require('path');
+const Validator = require('jsonschema').Validator;
+
+describe('Defender for Cloud Estate', () => {
+    const workbook = JSON.parse(fs.readFileSync(path.join(
+        'Workbooks', 'Azure Security Center', 'Defender for Cloud Estate',
+        'DefenderForCloudEstate.workbook'), 'utf8'));
+    const entries = [];
+    function walk(items, ancestors = []) {
+        items.forEach(item => {
+            entries.push({ item, ancestors });
+            if (item.content.items) walk(item.content.items, [...ancestors, item]);
+        });
+    }
+    walk(workbook.items);
+    const find = name => {
+        const entry = entries.find(({ item }) => item.name === name);
+        assert.exists(entry, name);
+        return entry.item;
+    };
+
+    it('conforms to the workbook schema after source integration', () => {
+        const schema = JSON.parse(fs.readFileSync(path.join('schema', 'workbook.json'), 'utf8'));
+        const errors = new Validator().validate(workbook, schema).errors;
+        assert.deepEqual(errors.map(error => error.stack), []);
+    });
+
+    it('uses a shared subscription scope and preserves the source selection controls', () => {
+        const parameters = entries.filter(({ item }) => item.type === 9)
+            .flatMap(({ item }) => item.content.parameters);
+        assert.equal(parameters.filter(p => p.type === 6 && p.name === 'subscriptions').length, 1);
+        const subscriptions = parameters.find(p => p.name === 'subscriptions');
+        assert.isTrue(subscriptions.isRequired);
+        assert.isTrue(subscriptions.multiSelect);
+        assert.equal(subscriptions.defaultValue, 'value::all');
+        assert.deepEqual(subscriptions.value, ['value::all']);
+        assert.include(subscriptions.typeSettings.additionalResourceOptions, 'value::all');
+        assert.isTrue(subscriptions.typeSettings.includeAll);
+        assert.notInclude(parameters.map(p => p.name), 'Subscriptions');
+        assert.notInclude(parameters.map(p => p.name), 'Subscription');
+        assert.equal(new Set(parameters.map(p => p.name)).size, parameters.length);
+        assert.equal(parameters.find(p => p.name === 'EstateSection').value, 'posture');
+        assert.equal(parameters.find(p => p.name === 'ShowAdditionalInformation').value, 'On');
+        assert.notMatch(JSON.stringify(workbook), /\{(?:Subscription|Subscriptions)(?=[:}])/);
+        for (const name of ['subscription_secure_scores', 'queryAzure', 'ComplianceCoverage']) {
+            assert.deepEqual(find(name).content.crossComponentResources, ['{subscriptions}'], name);
+        }
+        assert.deepEqual(workbook.fallbackResourceIds, ['Azure Monitor']);
+    });
+
+    it('prioritizes SOC and assurance workspaces and loads reference panes on demand', () => {
+        assert.deepEqual(find('estate_workspaces').content.links.map(link => link.subTarget),
+            ['executive', 'score', 'soc', 'response', 'zerotrust', 'governance']);
+        assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
+            { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: 'cost' });
+        assert.equal(find('wkbk_main_param').content.parameters.find(p => p.name === 'EstateAppendix').value, 'Off');
+        assert.deepEqual(find('estate_governance_sections').content.links.map(link => link.subTarget),
+            ['connectors', 'devops', 'compliance', 'plans', 'settings', 'cost']);
+        const links = find('estate_sections').content.links;
+        assert.deepEqual(links.map(link => link.subTarget),
+            ['posture', 'alerts', 'attackpath', 'findings', 'assessment']);
+        for (const [name, tab] of [
+            ['estate_posture', 'posture'], ['estate_alerts', 'alerts'],
+            ['estate_attack_paths', 'attackpath'], ['estate_remediation', 'assessment'],
+            ['estate_findings', 'findings']
+        ]) {
+            assert.deepEqual(find(name).conditionalVisibility,
+                { parameterName: 'EstateSection', comparison: 'isEqualTo', value: tab });
+        }
+        for (const name of ['estate_coverage', 'estate_compliance', 'estate_cspm_diagnostics',
+            'estate_devops_evidence', 'estate_cost_workspace']) {
+            assert.equal(find(name).content.loadType, 'explicit', name);
+        }
+        assert.deepEqual(find('estate_attack_views').content.links.map(link => link.subTarget),
+            ['hunt', 'resources', 'graph']);
+        assert.deepEqual(find('estate_cost_sections').content.links.map(link => link.subTarget),
+            ['summary', 'breakdown', 'serverless', 'api', 'pricing']);
+        assert.isFalse(entries.some(({ item }) => item.conditionalVisibility?.parameterName === 'tab'));
+    });
+
+    it('uses one live assurance tab strip to select each view directly', () => {
+        const parameters = find('wkbk_main_param').content.parameters;
+        assert.notInclude(parameters.map(parameter => parameter.name), 'EstateVisibleCoverageView');
+        assert.notInclude(parameters.map(parameter => parameter.name), 'EstateVisibleCostView');
+        const navigation = find('estate_governance_sections');
+        assert.isUndefined(navigation.conditionalVisibility);
+        assert.deepEqual(navigation.content.links.map(link => [link.cellValue, link.subTarget]), [
+            ['EstateCoverageView', 'connectors'], ['EstateCoverageView', 'devops'],
+            ['EstateCoverageView', 'compliance'], ['EstateCoverageView', 'plans'],
+            ['EstateCoverageView', 'settings'], ['EstateCoverageView', 'cost']
+        ]);
+        for (const [name, view] of [
+            ['estate_connector_inventory', 'connectors'], ['estate_devops_evidence', 'devops'],
+            ['estate_compliance', 'compliance'], ['estate_coverage', 'plans'],
+            ['estate_cspm_diagnostics', 'settings']
+        ]) {
+            assert.deepEqual(find(name).conditionalVisibility,
+                { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: view }, name);
+        }
+        assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
+            { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: 'cost' });
+        assert.equal(find('estate_cost_workspace').content.loadType, 'explicit');
+        assert.deepEqual(find('estate_appendix_navigation').conditionalVisibility,
+            { parameterName: 'EstateAppendix', comparison: 'isEqualTo', value: 'On' });
+        assert.include(find('estate_appendix_heading').content.json, 'remain available in Assurance & inventory');
+    });
+
+    it('hides cost planning outside Assurance even when the cost tab remains selected', () => {
+        const cost = entries.find(({ item }) => item.name === 'estate_cost_workspace');
+        const scope = cost.ancestors.find(item => item.name === 'estate_cost_workspace_scope');
+        assert.exists(scope);
+        assert.deepEqual(scope.conditionalVisibility,
+            { parameterName: 'EstateWorkspace', comparison: 'isEqualTo', value: 'governance' });
+        assert.deepEqual(cost.item.conditionalVisibility,
+            { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: 'cost' });
+        for (const workspace of ['executive', 'score', 'soc', 'response', 'zerotrust', 'governance']) {
+            for (const view of ['connectors', 'devops', 'compliance', 'plans', 'settings', 'cost']) {
+                const values = { EstateWorkspace: workspace, EstateCoverageView: view };
+                const visible = [scope, cost.item].every(item =>
+                    values[item.conditionalVisibility.parameterName] === item.conditionalVisibility.value);
+                assert.equal(visible, workspace === 'governance' && view === 'cost', `${workspace}/${view}`);
+            }
+        }
+        assert.equal(cost.item.content.loadType, 'explicit');
+    });
+
+    it('describes the executive appendix separately from Assurance reference tabs', () => {
+        const guidance = find('estate_scope_guide').content.json;
+        assert.include(guidance, 'Provider plans, CSPM settings, and cost planning are available in Assurance & inventory');
+        assert.include(guidance, 'optional executive appendix adds configuration evidence');
+        assert.notInclude(guidance, 'Configuration and costs are hidden');
+        assert.deepEqual(find('estate_appendix_toggle').content.links.map(link => link.linkLabel),
+            ['Executive appendix: off', 'Show executive appendix']);
+    });
+
+    it('opens with an executive briefing without replacing analyst workspaces', () => {
+        const parameters = find('wkbk_main_param').content.parameters;
+        assert.equal(parameters.find(p => p.name === 'EstateWorkspace').value, 'executive');
+        assert.equal(parameters.find(p => p.name === 'EstateExecutiveView').value, 'briefing');
+        assert.equal(parameters.find(p => p.name === 'EstateReviewSubscription').value, 'All');
+        assert.deepEqual(find('estate_company_views').content.links.map(link => link.subTarget),
+            ['briefing', 'priorities', 'assurance']);
+        assert.deepEqual(find('estate_company_destinations').content.links.map(link => link.subTarget),
+            ['score', 'soc', 'response', 'zerotrust', 'governance']);
+        const executive = entries.filter(({ ancestors }) => ancestors.some(a => a.name === 'estate_executive_workspace'));
+        for (const { item } of executive.filter(({ item }) => item.type === 3)) {
+            assert.deepEqual(item.content.crossComponentResources, ['{subscriptions}'], item.name);
+        }
+    });
+
+    it('removes the redundant evidence-availability column while keeping missing-evidence context', () => {
+        const signals = find('estate_company_signals').content;
+        assert.notInclude(signals.query, 'Evidence =');
+        assert.notInclude(signals.query, '"Evidence"');
+        assert.include(signals.query, 'No records returned - validate coverage.');
+        assert.include(signals.query, 'Reading = strcat(');
+        assert.notInclude(signals.gridSettings.labelSettings.map(column => column.label),
+            'Evidence availability');
+    });
+
+    it('separates classic subscription score reporting from missing values and other models', () => {
+        assert.deepEqual(find('estate_score_workspace').conditionalVisibility,
+            { parameterName: 'EstateWorkspace', comparison: 'isEqualTo', value: 'score' });
+        assert.deepEqual(find('estate_score_views').content.links.map(link => link.subTarget),
+            ['subscriptions', 'controls', 'history']);
+        assert.include(find('estate_score_header').content.json, 'not the newer risk-based');
+        const score = find('estate_score_subscription_table').content;
+        assert.deepEqual(score.crossComponentResources, ['{subscriptions}']);
+        assert.include(score.query, 'join kind=leftouter');
+        assert.include(score.query, 'tolower(id) == strcat("/subscriptions/", tolower(subscriptionId), "/providers/microsoft.security/securescores/ascscore")');
+        assert.include(score.query, 'ScoreData = any(properties)');
+        assert.include(score.query, 'ScoreRecords > 1, "Multiple score records"');
+        assert.include(score.query, 'MaxPoints == 0, "No applicable maximum"');
+        assert.include(score.query, 'MaxPoints > 0 and CurrentPoints >= 0 and CurrentPoints <= MaxPoints');
+        assert.include(score.query, 'ReportedRatio between (0.0 .. 1.0)');
+        assert.include(score.query, 'iff(DataState == "Reported", 100.0 * ReportedRatio, real(null))');
+        assert.include(score.query, '| take 1000');
+        assert.isBelow(score.query.indexOf('EstateScoreSearch:escape'), score.query.indexOf('| take 1000'));
+        assert.includeDeepMembers(score.gridSettings.labelSettings,
+            [{ columnId: 'ScorePercent', label: 'Score (%)' }]);
+        const coverage = find('estate_score_coverage').content.query;
+        assert.include(coverage, 'WeightUsable = DataState == "Reported"');
+        assert.include(coverage, 'WeightedNumerator / UsableWeight');
+        assert.include(coverage, 'UsableWeight > 0');
+        assert.include(coverage, 'WeightedSubscriptions = countif(WeightUsable)');
+        assert.notInclude(coverage, 'EstateScoreSearch');
+        assert.notMatch(coverage, /\bavg\(/i);
+        assert.include(find('estate_score_match_count').content.query, 'MatchingSubscriptions = count()');
+        assert.notInclude(find('estate_score_match_count').content.query, '| take ');
+    });
+
+    it('keeps control evidence scoped and uses reported definition IDs rather than title matching', () => {
+        const controls = find('estate_score_control_table').content.query;
+        assert.include(controls, '/providers/microsoft.security/securescores/ascscore/securescorecontrols/');
+        assert.include(controls, 'EstateScoreSubscription:escape');
+        assert.include(controls, 'RawPointGap = iff(ValidScore, MaxPoints - CurrentPoints, real(null))');
+        assert.include(controls, 'DefinitionMaxPoints = todouble(properties.definition.properties.maxScore)');
+        assert.include(controls, 'Definitions unavailable / empty');
+        const evidence = find('estate_score_control_evidence').conditionalVisibility;
+        assert.deepEqual(evidence, { parameterName: 'EstateScoreControl', comparison: 'isNotEqualTo', value: '' });
+        const assessments = find('estate_score_assessments').content.query;
+        assert.include(assessments, 'where ControlId =~ "{EstateScoreControl:escape}"');
+        assert.include(assessments, 'RecommendationDefinition = RecommendationDefinitions limit 400');
+        assert.include(assessments, '/assessmentmetadata/([^/]+)$');
+        assert.include(assessments, 'on SubscriptionId, AssessmentKey');
+        assert.include(assessments, 'where State =~ "Unhealthy"');
+        assert.include(assessments, '| take 250');
+        assert.notInclude(find('estate_score_assessment_count').content.query, '| take ');
+    });
+
+    it('explicitly loads score history and filters scored subscriptions independently of the workspace location', () => {
+        const source = find('estate_score_history_source').content.parameters;
+        assert.deepEqual(source[0].crossComponentResources, ['value::all']);
+        assert.equal(source[0].name, 'EstateScoreWorkspace');
+        assert.deepEqual(JSON.parse(source[1].jsonData).map(option => option.value), ['7', '30', '90']);
+        const validation = find('estate_score_history_scope_validation').content.parameters[0];
+        assert.include(validation.query, 'id =~ "{EstateScoreWorkspace:escape}"');
+        assert.deepEqual(validation.crossComponentResources, ['value::all']);
+        assert.equal(find('estate_score_history_selected').conditionalVisibility.parameterName, 'EstateScoreWorkspaceAllowed');
+        assert.equal(find('estate_score_history_load').content.loadType, 'explicit');
+        assert.equal(find('estate_score_control_history_load').content.loadType, 'explicit');
+        const history = entries.filter(({ item, ancestors }) => item.type === 3 &&
+            ancestors.some(a => a.name === 'estate_score_history'));
+        assert.lengthOf(history, 6);
+        for (const { item } of history) {
+            assert.equal(item.content.queryType, 0, item.name);
+            assert.deepEqual(item.content.crossComponentResources, ['{EstateScoreWorkspace}'], item.name);
+            assert.include(item.content.query, 'SubscriptionId = tolower(SecureScoresSubscriptionId)', item.name);
+            assert.include(item.content.query, 'where SubscriptionId in~ ({subscriptions})', item.name);
+            assert.include(item.content.query, 'EstateScoreSubscription:escape', item.name);
+            assert.include(item.content.query, 'AssessedResourceId', item.name);
+            assert.notMatch(item.content.query, /union\s+isfuzzy|_SubscriptionId|\bTenantId\b/, item.name);
+        }
+        assert.include(find('estate_score_export_coverage').content.query, 'ExcludedScopeOrModel = countif(not(CanonicalScope))');
+        assert.include(find('estate_score_control_history').content.query, 'SecureScoreControls');
+        assert.notInclude(find('estate_score_daily_history').content.query, 'SecureScoreControls');
+    });
+
+    it('deduplicates history before daily sampling and preserves unknown gaps and comparable baselines', () => {
+        const daily = find('estate_score_daily_history').content.query;
+        assert.isBelow(daily.indexOf('arg_max(IsSnapshot, *) by SubscriptionId, TimeGenerated'),
+            daily.indexOf('arg_max(TimeGenerated, *) by SubscriptionId, Day'));
+        assert.include(daily, 'make-series ScorePercent = max(ScorePercent) default = real(null)');
+        assert.notMatch(daily, /series_fill|default\s*=\s*0|avg\(/i);
+        const movement = find('estate_score_movement').content.query;
+        assert.includeDeepMembers(find('estate_score_movement').content.gridSettings.labelSettings,
+            [{ columnId: 'Change7Pp', label: 'Observed 7-day change (pp)' }]);
+        assert.include(movement, 'TimeGenerated between (ago(14d) .. ago(7d))');
+        assert.include(movement, 'TimeGenerated between (ago(37d) .. ago(30d))');
+        assert.include(movement, 'LatestUtc >= ago(8d)');
+        assert.include(movement, 'LatestValid and Baseline7Valid');
+        assert.include(movement, 'LatestUtc > Baseline7Utc and LatestMax == Baseline7Max');
+        assert.include(movement, 'LatestUtc > Baseline30Utc and LatestMax == Baseline30Max');
+        assert.include(movement, 'LatestPercent - Baseline7Percent');
+        assert.include(movement, 'LatestPercent - Baseline30Percent');
+        assert.include(movement, 'Baseline7Utc, Baseline7Percent');
+        assert.include(movement, 'Maximum changed; review scope');
+        assert.notMatch(movement, /\/\s*Baseline(?:7|30)Percent/);
+        const controls = find('estate_score_control_history').content.query;
+        assert.include(controls, 'EstateScoreHistoryControlSearch:escape');
+        assert.notInclude(controls, 'EstateScoreControl:escape');
+        assert.include(controls, 'arg_min(TimeGenerated, *) by SubscriptionId, ControlId');
+        assert.include(controls, 'arg_max(TimeGenerated, *) by SubscriptionId, ControlId');
+        assert.include(controls, 'TimeGenerated > FirstUtc and MaxPoints == FirstMax');
+        assert.include(controls, 'iff(Comparable, round(ScorePercent - FirstPercent, 2), real(null))');
+    });
+
+    it('separates alert age from opt-in incident closure metrics and validates workspace scope', () => {
+        assert.include(find('estate_response_alert_age').content.query, 'Unknown / invalid timestamp');
+        assert.include(find('estate_response_alert_age').content.query, 'GeneratedUtc <= now()');
+        assert.include(find('estate_response_oldest_alerts').content.query, '| take 100');
+        const source = find('estate_response_source').content.parameters;
+        assert.equal(source.find(p => p.name === 'EstateIncidentCohort').value, 'dfc');
+        assert.deepEqual(source[0].crossComponentResources, ['{subscriptions}']);
+        const validation = find('estate_response_scope_validation').content.parameters[0];
+        assert.include(validation.query, 'id =~ "{EstateSentinelWorkspace:escape}"');
+        assert.deepEqual(validation.crossComponentResources, ['{subscriptions}']);
+        assert.equal(find('estate_response_workspace_selected').conditionalVisibility.parameterName,
+            'EstateResponseWorkspaceAllowed');
+        assert.equal(find('estate_response_load_metrics').content.loadType, 'explicit');
+        const metrics = find('estate_response_closure_metrics').content;
+        assert.equal(metrics.queryType, 0);
+        assert.deepEqual(metrics.crossComponentResources, ['{EstateSentinelWorkspace}']);
+        assert.isBelow(metrics.query.indexOf('arg_max(TimeGenerated, *) by TenantId, IncidentName'),
+            metrics.query.indexOf('ClosedTime between (ago(30d) .. now())'));
+        assert.include(metrics.query, 'ClosedTime >= CreatedTime and ClosedTime <= now()');
+        assert.include(metrics.query, 'where Status =~ "Closed"');
+        assert.include(metrics.query, 'Unavailable - no valid samples');
+        assert.include(metrics.query, 'real(null)');
+        assert.include(metrics.query, 'iff(ValidSamples > 0, round(MeanClosureHours, 2), real(null))');
+        assert.notInclude(metrics.query, 'FirstModifiedTime');
+        assert.include(metrics.query, 'set_has_element(Products, "Azure Security Center")');
+        assert.include(find('estate_response_incident_contract').content.json, 'not verified resolution');
+        const cohort = find('estate_response_cohort_coverage').content.query;
+        assert.include(cohort, 'MatchingDefenderLabels = countif(IsDefender)');
+        assert.include(cohort, 'MissingOrEmptyProductArrays = countif');
+        assert.notInclude(cohort, '| where "{EstateIncidentCohort:escape}"');
+        const closed = find('estate_response_closed_incidents').content;
+        assert.include(closed.query, 'ClosedTime between (ago(30d) .. now())');
+        assert.include(closed.query, 'IncidentUrl startswith "https://"');
+        assert.include(closed.query, '| take 100');
+    });
+
+    it('makes Zero Trust a transparent evidence crosswalk rather than an invented assessment', () => {
+        const copy = find('estate_zt_crosswalk').content.json;
+        for (const pillar of ['Identity', 'Devices', 'Network', 'Data', 'Infrastructure', 'SecOps', 'AI']) {
+            assert.include(copy, `| ${pillar} |`);
+        }
+        assert.include(copy, 'not assessed');
+        assert.include(copy, 'ZeroTrustAssessment:Infrastructure');
+        assert.include(find('estate_zt_principles').content.json, 'editorial guidance');
+        assert.include(find('estate_zt_principles').content.json, 'https://github.com/microsoft/zerotrustassessment');
+        assert.include(find('estate_zt_sources').content.json, 'does not grant consent');
+    });
+
+    it('distinguishes reporting gaps and reported subscription scores in the briefing', () => {
+        const coverage = find('estate_company_reporting').content.query;
+        assert.include(coverage, 'join kind=leftouter');
+        assert.include(coverage, 'WithoutRecommendations = Subscriptions - WithRecommendations');
+        assert.include(coverage, 'WithoutStandards = Subscriptions - WithStandards');
+        assert.include(coverage, '/providers/microsoft.security/securescores/ascscore');
+        assert.notMatch(coverage, /\bavg\(/i);
+        const comparison = find('estate_company_subscriptions').content;
+        assert.notInclude(comparison.query, 'ScoreEvidence');
+        assert.notInclude(comparison.query, 'ScoreRecords = countif(IsSubscriptionScore');
+        assert.notInclude(comparison.gridSettings.labelSettings.map(column => column.label),
+            'Score evidence');
+        const scoreBar = comparison.gridSettings.formatters.find(column => column.columnMatch === 'ScorePercent');
+        assert.exists(scoreBar);
+        assert.equal(scoreBar.formatter, 8);
+        assert.deepInclude(scoreBar.formatOptions, { min: 0, max: 100, palette: 'redGreen' });
+        assert.equal(scoreBar.numberFormat.options.maximumFractionDigits, 1);
+        assert.equal(scoreBar.numberFormat.emptyValCustomText, 'Not reported');
+        for (const [field, palette] of [['UrgentAlerts', 'red'], ['ActiveAlerts', 'blue']]) {
+            const bar = comparison.gridSettings.formatters.find(column => column.columnMatch === field);
+            assert.exists(bar, field);
+            assert.equal(bar.formatter, 8, field);
+            assert.equal(bar.formatOptions.min, 0, field);
+            assert.notProperty(bar.formatOptions, 'max', field);
+            assert.equal(bar.formatOptions.palette, palette, field);
+            assert.equal(bar.numberFormat.options.maximumFractionDigits, 0, field);
+            assert.include(comparison.query, `${field} = coalesce(${field}, 0)`);
+        }
+        assert.include(find('estate_company_comparison_guide').content.json, 'Each count column scales separately');
+        assert.include(comparison.query, 'ScorePercent = round(ScorePercent, 1)');
+        assert.notMatch(comparison.query, /coalesce\(ScorePercent,\s*0/i);
+        assert.include(comparison.query, '| take 100');
+        assert.equal(comparison.exportParameterName, 'EstateReviewSubscription');
+        assert.equal(comparison.exportDefaultValue, 'All');
+        assert.include(find('estate_company_signals').content.query, 'No records returned - validate coverage');
+        for (const name of ['estate_company_alert_mix', 'estate_company_recommendation_mix']) {
+            assert.include(find(name).content.query, 'Other / not reported');
+            assert.equal(find(name).content.visualization, 'barchart');
+        }
+    });
+
+    it('bounds the recommendation handoff and keeps its subscription focus local', () => {
+        const priorities = find('estate_company_priorities').content;
+        assert.include(priorities.query, 'subscriptionId =~ "{EstateReviewSubscription:escape}"');
+        assert.include(priorities.query, 'tostring(properties.status.code) =~ "Unhealthy"');
+        assert.include(priorities.query, 'ReportedResourceId startswith "/subscriptions/"');
+        assert.include(priorities.query, '| take 100');
+        assert.equal(priorities.gridSettings.formatters[0].formatOptions.linkTarget, 'Resource');
+        const counts = find('estate_company_priority_counts').content.query;
+        assert.notInclude(counts, '| take 100');
+        assert.include(counts, 'MatchingRecords = count()');
+        assert.equal(find('estate_company_clear_focus').content.links[0].subTarget, 'All');
+        const outsideExecutive = entries.filter(({ ancestors }) =>
+            !ancestors.some(a => a.name === 'estate_executive_workspace'));
+        assert.isFalse(outsideExecutive.some(({ item }) =>
+            (item.content.query || '').includes('{EstateReviewSubscription')));
+        assert.include(find('estate_company_assurance_limits').content.json, 'not certification');
+        assert.include(find('estate_company_assurance_limits').content.json, 'not a trend');
+    });
+
+    it('counts accessible and selected subscription scopes separately without a reset button', () => {
+        assert.deepEqual(find('estate_accessible_subscriptions').content.crossComponentResources, ['value::all']);
+        assert.deepEqual(find('estate_selected_subscriptions').content.crossComponentResources, ['{subscriptions}']);
+        assert.isFalse(entries.some(({ item }) => item.name === 'estate_reset_scope'));
+        assert.isFalse(entries.some(({ item }) => item.type === 11 && item.content.links?.some(link =>
+            link.cellValue === 'subscriptions' && link.subTarget === 'value::all')));
+        assert.include(find('estate_scope_guide').content.json, 'Local searches and selections apply only inside that task');
+    });
+
+    it('limits provider coverage details to the selected supported workload', () => {
+        for (const [provider, detail] of [
+            ['Azure', 'queryAzureDetailedCSPM'], ['AWS', 'queryAwsDetailedCSPM'], ['GCP', 'queryGcpDetailedCSPM']
+        ]) {
+            const picker = find(`estate_${provider}_coverage_workload`).content.parameters[0];
+            assert.equal(picker.value, 'Overview');
+            const entry = entries.find(({ item }) => item.name === detail);
+            assert.isTrue(entry.ancestors.some(parent =>
+                parent.conditionalVisibility?.parameterName === `Estate${provider}Workload` &&
+                parent.conditionalVisibility?.value === 'CSPM'), detail);
+            if (provider !== 'Azure') assert.notInclude(JSON.parse(picker.jsonData).map(p => p.value), 'Storage');
+        }
+    });
+
+    it('makes alerts searchable and preserves exact reported investigation evidence', () => {
+        const alerts = find('estate_alert_inventory').content;
+        assert.include(alerts.query, 'properties.AlertUri');
+        assert.include(alerts.query, 'ReportedUrl startswith "https://"');
+        assert.include(alerts.query, 'AlertName contains "{EstateAlertSearch:escape}"');
+        assert.include(alerts.query, '| take 250');
+        assert.equal(alerts.exportParameterName, 'EstateSelectedAlert');
+        const details = find('estate_alert_details').content.query;
+        assert.include(details, 'id =~ "{EstateSelectedAlert:escape}"');
+        assert.include(details, 'properties.ResourceIdentifiers');
+        assert.include(details, 'properties.RemediationSteps');
+        const resources = find('estate_alert_resources').content;
+        assert.include(resources.query, 'Identifier.AzureResourceId');
+        assert.include(resources.query, 'ResourceId startswith "/subscriptions/"');
+        assert.equal(resources.gridSettings.formatters[0].formatOptions.linkTarget, 'Resource');
+    });
+
+    it('includes Azure scopes and cloud and DevOps connectors without fabricating connector scores', () => {
+        const inventory = find('estate_connector_list').content;
+        assert.include(inventory.query, 'ScopeKind = "Subscription"');
+        assert.include(inventory.query, 'ScopeKind = "Connector"');
+        for (const provider of ['AWS', 'GCP', 'GitHub', 'Azure DevOps', 'GitLab', 'JFrog', 'Docker Hub']) {
+            assert.include(inventory.query, `"${provider}"`);
+        }
+        assert.include(inventory.query, 'Other / not reported');
+        assert.include(inventory.query, '"{EstateConnectorChartProvider:escape}"');
+        const chart = find('estate_connector_providers').content;
+        assert.equal(chart.exportParameterName, 'EstateConnectorChartProvider');
+        assert.equal(chart.exportFieldName, 'Provider');
+        assert.include(chart.query, 'by Provider, ScopeKind');
+        assert.equal(chart.chartSettings.xAxis, 'ScopeKind');
+        assert.deepEqual(chart.chartSettings.yAxis, ['Scopes']);
+        assert.equal(chart.chartSettings.group, 'Provider');
+        assert.isTrue(chart.chartSettings.showLegend);
+        assert.include(chart.chartSettings.seriesLabelSettings.map(series => series.seriesName), 'Other / not reported');
+        const colors = chart.chartSettings.seriesLabelSettings.map(series => series.color);
+        assert.equal(new Set(colors).size, colors.length);
+        assert.sameMembers(colors, ['blue', 'orange', 'green', 'purple', 'turquoise',
+            'redBright', 'greenDark', 'lightBlue', 'gray']);
+        assert.include(find('estate_connectors_walkthrough').content.json, 'not proof of scanning success');
+    });
+
+    it('isolates cost parameters and binds all cost inventory and metrics to the shared scope', () => {
+        const cost = entries.filter(({ ancestors }) => ancestors.some(a => a.name === 'estate_cost_workspace'));
+        const parameters = cost.filter(({ item }) => item.type === 9).flatMap(({ item }) => item.content.parameters);
+        assert.isAbove(parameters.length, 40);
+        assert.isTrue(parameters.every(p => p.name.startsWith('Cost_')));
+        assert.notMatch(JSON.stringify(cost), /istenantlevel|\{Subscriptions[:}]|value::tenant/);
+        for (const { item } of cost) {
+            if (item.type === 3 && item.content.queryType === 1) {
+                assert.deepEqual(item.content.crossComponentResources, ['{subscriptions}'], item.name);
+            }
+            if (item.type === 9) for (const p of item.content.parameters) {
+                if (p.queryType === 1) assert.deepEqual(p.crossComponentResources, ['{subscriptions}'], p.name);
+            }
+        }
+        for (const name of ['Cost_azureServersMonthlyPrice', 'Cost_azureAPIMonthlyPrice',
+            'Cost_apiPlanEntitlement']) {
+            assert.notInclude(JSON.stringify(cost), name);
+        }
+        const serverRates = [['5', 'serversP1'], ['15', 'serversP2']];
+        const apiRates = [['200', 'apisP1'], ['700', 'apisP2'], ['5000', 'apisP3'],
+            ['7000', 'apisP4'], ['50000', 'apisP5']];
+        const pricing = JSON.parse(parameters.find(p => p.name === 'Cost_retailPricing').value);
+        for (const [selector, rates] of [['Cost_azureServersPlanVal', serverRates],
+            ['Cost_azureAPIPlanVal', apiRates]]) {
+            const options = JSON.parse(parameters.find(p => p.name === selector).jsonData);
+            assert.sameMembers(options.map(option => String(option.value)), rates.map(([plan]) => plan));
+            for (const [, price] of rates) assert.isAbove(pricing.monthly[price], 0, price);
+        }
+        const checkRates = (query, selector, rates) => {
+            for (const [plan, price] of rates) {
+                assert.include(query, `tostring("{${selector}}") == "${plan}", todouble({Cost_retailPricing:$.monthly.${price}})`);
+            }
+            assert.include(query, 'real(null))');
+        };
+        for (const name of ['pricing grid', 'pricing grid sum']) {
+            const query = find(name).content.query;
+            checkRates(query, 'Cost_azureServersPlanVal', serverRates);
+            checkRates(query, 'Cost_azureAPIPlanVal', apiRates);
+            assert.include(query, '| distinct subscriptionId, hasApiService, defenderForApiCost');
+            assert.include(query, 'iff(isnull(hasApiService), 0.0, defenderForApiCost');
+            assert.notInclude(query, 'Pool.count');
+            assert.include(query, 'tolong(Pool["count"])');
+            assert.include(query, 'StorageAccountsEstimatedPrice = iff(tolower("{Cost_azureIsStorage}") == "true",');
+            assert.include(query, 'StorageAccountsEstimatedPrice = sum(StorageAccountsEstimatedPrice)');
+        }
+        const sum = find('pricing grid sum').content.query;
+        for (const column of ['API', 'Servers', 'GrandTotal']) {
+            assert.include(sum, `iff(countif(isnull(${column})) > 0, real(null), sum(${column}))`);
+        }
+        const totalGrid = find('Grand total').content;
+        assert.equal(totalGrid.title, 'Known cost components by cloud (USD)');
+        assert.equal(totalGrid.query, find('estate_cost_by_cloud').content.query);
+        assert.isUndefined(totalGrid.gridSettings.hierarchySettings);
+        assert.isAbove(totalGrid.gridSettings.formatters.length, 1);
+        assert.equal(totalGrid.gridSettings.formatters.find(f => f.columnMatch === 'Cloud').formatter, 1);
+        checkRates(find('Defender for APIs subscription costs').content.query, 'Cost_azureAPIPlanVal', apiRates);
+        const merge = JSON.parse(find('pricing grid with total hidden').content.query);
+        assert.equal(merge.projectRename.find(column => column.mergedName === 'Servers').originalName,
+            '[pricing grid].ServersEstimatedSelected');
+        const metric = find('Defender for APIs request usage').content;
+        assert.equal(metric.resourceParameter, 'Cost_apiManagementServices');
+        assert.deepEqual(metric.resourceIds, ['{Cost_apiManagementServices}']);
+        assert.include(find('estate_cost_basis').content.json, 'Prices are **not fetched or refreshed automatically**');
+        assert.include(find('estate_cost_warning').content.json, 'Unknown and excluded costs are not zero');
+        assert.include(find('pricing grid').content.query, 'UnpricedContainerPools = countif');
+        assert.include(find('pricing grid sum').content.query, "['Unpriced AKS pools']");
+        assert.include(find('pricing grid with total hidden').content.query, '[pricing grid].UnpricedContainerPools');
+        assert.equal(find('pricing grid with total hidden').content.exportFieldName, 'Subscription');
+        assert.equal(find('pricing grid with total hidden').content.exportParameterName, 'Cost_SelectedSubscription');
+    });
+
+    it('retains the source investigations and their local selection guards', () => {
+        for (const name of ['queryAzureDetailedCSPM', 'queryAwsDetailedCSPM',
+            'queryGcpDetailedCSPM', 'queryGitHub', 'WorkloadResources',
+            'SelectedControlAssessmentList', 'ReadinessHistory',
+            'attack_path_risk_categories', 'selected_attack_entity_alerts', 'finding_groups']) {
+            assert.exists(find(name), name);
+        }
+        const alerts = find('selected_attack_entity_alerts').content.query;
+        assert.include(alerts, 'tostring(Identifier.AzureResourceId) =~ tostring(selected.resource)');
+        assert.include(alerts, 'SelectedPaths = make_list_if(properties, name == "{apId:escape}", 2000)');
+        assert.include(alerts, '| take 250');
+        assert.equal(find('attack_path_risk_categories').content.exportParameterName, 'SelectedAttackRisk');
+    });
+
+    it('makes recommendation and finding narratives readable while retaining original properties', () => {
+        function renderNarrative(query, field, value) {
+            if (!['Description', 'Complete remediation'].includes(field)) return value;
+            const steps = query.split('\n').filter(line => line.startsWith('| extend Value = iff(IsNarrative, replace'));
+            assert.isNotEmpty(steps);
+            for (const step of steps) {
+                const regex = step.match(/replace\(@'([^']*)', (@'([^']*)'|("(?:[^"\\]|\\.)*")), Value\)/);
+                if (regex) {
+                    const flags = regex[1].match(/^\(\?([is]+)\)/);
+                    const pattern = flags ? regex[1].slice(flags[0].length) : regex[1];
+                    const replacement = regex[3] === undefined ? JSON.parse(regex[4]) :
+                        regex[3].replace(/\\(\d)/g, (_, group) => `$${group}`);
+                    value = value.replace(new RegExp(pattern, `g${flags ? flags[1] : ''}`), replacement);
+                    continue;
+                }
+                const literal = step.match(/replace_string\(Value, ("(?:[^"\\]|\\.)*"), ("(?:[^"\\]|\\.)*")\)/);
+                assert.exists(literal, step);
+                value = value.split(JSON.parse(literal[1])).join(JSON.parse(literal[2]));
+            }
+            return value;
+        }
+
+        for (const name of ['selected_recommendation_context', 'selected_finding_context']) {
+            const query = find(name).content.query;
+            assert.include(query, '| extend IsNarrative = Field in ("Description", "Complete remediation")');
+            assert.include(query, 'Properties = tostring(properties)');
+            assert.include(query, 'pack("Field", "Complete record properties (JSON)", "Value", Properties)');
+            assert.equal(renderNarrative(query, 'Description',
+                'First<br>second</br><p>third&nbsp;&amp; &lt;scope&gt;</p>'),
+            'First\nsecond\n\nthird & <scope>\n', name);
+            assert.equal(renderNarrative(query, 'Complete remediation',
+                `See <a class="doc" href='https://example.test/?a=1&amp;b=2'><strong>guide</strong></a> and ` +
+                '<a href=https://example.test/help>help</a>.'),
+            'See guide (https://example.test/?a=1&b=2) and help (https://example.test/help).', name);
+            assert.equal(renderNarrative(query, 'Description', 'Keep <resource> and x < 3 or x > 5.'),
+                'Keep <resource> and x < 3 or x > 5.', name);
+            const raw = '{"description":"First<br>second","url":"https://example.test/?a=1&amp;b=2"}';
+            assert.equal(renderNarrative(query, 'Complete record properties (JSON)', raw), raw, name);
+        }
+    });
+
+    it('explains empty attack-path type, risk, and instance results without implying the estate is clear', () => {
+        for (const [name, recovery] of [
+            ['attack_path_resource_type', 'Check the subscription scope'],
+            ['attack_path_risk_categories', 'Check the subscription scope'],
+            ['attack_path_list_summary', 'Clear the search'],
+            ['query - 30', 'Clear the filters or searches']
+        ]) {
+            const message = find(name).content.noDataMessage;
+            assert.isString(message, name);
+            assert.include(message, recovery, name);
+            assert.include(message, 'zero results do not prove', name);
+        }
+    });
+
+    it('keeps CSPM attack-path search and entity selection scoped to the current investigation', () => {
+        assert.equal(find('attack_path_instance_search').content.parameters[0].name, 'AttackPathInstanceSearch');
+        assert.include(find('query - 30').content.query, '{AttackPathInstanceSearch:escape}');
+        assert.include(find('attack_path_instance_completeness').content.query, '{AttackPathInstanceSearch:escape}');
+        for (const name of ['attack_path_search', 'attack_path_instance_search']) {
+            const entry = entries.find(({ item }) => item.name === name);
+            assert.isTrue(entry.ancestors.some(ancestor => ancestor.name === 'estate_attack_paths'));
+            assert.isFalse(entry.ancestors.some(ancestor => ancestor.name === 'estate_attack_hunt'));
+        }
+        const parameters = find('attack_path_entity_search').content.parameters;
+        assert.deepEqual(parameters.map(p => p.name),
+            ['AttackEntitySearch', 'SelectedAttackEntity', 'SelectedAttackEntityId']);
+        assert.include(parameters[1].query, '{AttackEntitySearch:escape}');
+        assert.deepEqual(parameters[1].crossComponentResources, ['{subscriptions}']);
+        assert.deepEqual(find('attack_path_entity_search').conditionalVisibility,
+            { parameterName: 'apId', comparison: 'isNotEqualTo', value: '' });
+        assert.equal(find('attack_path_entity_alerts_panel').conditionalVisibility.parameterName, 'apId');
+        assert.equal(find('selected_attack_entity_alerts').conditionalVisibility.parameterName, 'SelectedAttackEntityId');
+        const alerts = find('selected_attack_entity_alerts').content.query;
+        for (const filter of ['selected.path', 'selected.instanceSearch', 'selected.entitySearch']) {
+            assert.include(alerts, filter);
+        }
+        assert.equal(find('attack_recommendation_search').content.parameters[0].name, 'AttackRecommendationSearch');
+        assert.include(find('recommendation_assignment_status').content.query, '{AttackRecommendationSearch:escape}');
+    });
+
+    it('uses the reported DevOps environment and connector name in the inventory', () => {
+        const connectors = find('devops_connectors').content;
+        assert.include(connectors.query, 'Cloud = tostring(properties.environmentName), ConnectorType = name');
+        assert.equal(connectors.gridSettings.labelSettings.find(column => column.columnId === 'ConnectorType').label,
+            'Connector Type');
+    });
+
+    it('keeps Resource Graph joins and array expansions within supported limits', () => {
+        const queries = entries.flatMap(({ item }) => [
+            { name: item.name, ...item.content },
+            ...(item.type === 9 ? item.content.parameters : [])
+        ]).filter(content => content.queryType === 1 && typeof content.query === 'string');
+        queries.forEach(({ name, query }) => {
+            assert.isAtMost((query.match(/\|\s*mv-expand\b/g) || []).length, 3, name);
+            assert.isAtMost((query.match(/\|\s*join\b/g) || []).length, 3, name);
+            const rightTables = [...query.matchAll(/\|\s*join\s+(?:kind=\w+\s*)?\(\s*(\w+)/gi)]
+                .map(match => match[1].toLowerCase());
+            assert.equal(rightTables.length, new Set(rightTables).size, name);
+        });
+    });
+
+    it('keeps information optional without removing headings or no-data messages', () => {
+        const toggleOn = find('additional_information_toggle_on');
+        const toggleOff = find('additional_information_toggle_off');
+        assert.deepEqual(toggleOn.conditionalVisibility,
+            { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On' });
+        assert.deepEqual(toggleOff.conditionalVisibility,
+            { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'Off' });
+        assert.deepEqual(toggleOn.content.links.map(({ linkLabel, subTarget, style }) =>
+            [linkLabel, subTarget, style]), [['Additional information: On', 'Off', 'primary']]);
+        assert.deepEqual(toggleOff.content.links.map(({ linkLabel, subTarget, style }) =>
+            [linkLabel, subTarget, style]), [['Additional information: Off', 'On', 'secondary']]);
+        assert.notInclude(JSON.stringify(workbook), '"style": "pills"');
+        assert.isFalse(entries.some(({ item }) => item.conditionalVisibility?.parameterName === 'info'));
+        const guidance = entries.find(({ item }) => item.name === 'cspm_overview_guidance');
+        assert.isTrue(guidance.ancestors.some(parent =>
+            parent.conditionalVisibility?.parameterName === 'ShowAdditionalInformation'));
+        assert.isNotEmpty(find('estate_recommendation_states').content.noDataMessage);
+        assert.include(find('estate_recommendation_states').content.query, '| where Records > 0');
+    });
+});
