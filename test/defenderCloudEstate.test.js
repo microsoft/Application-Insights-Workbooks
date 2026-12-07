@@ -282,6 +282,14 @@ describe('Defender for Cloud Estate', () => {
         assert.notInclude(comparison.query, 'ScoreRecords = countif(IsSubscriptionScore');
         assert.notInclude(comparison.gridSettings.labelSettings.map(column => column.label),
             'Score evidence');
+        const scoreBar = comparison.gridSettings.formatters.find(column => column.columnMatch === 'ScorePercent');
+        assert.exists(scoreBar);
+        assert.equal(scoreBar.formatter, 8);
+        assert.deepInclude(scoreBar.formatOptions, { min: 0, max: 100, palette: 'redGreen' });
+        assert.equal(scoreBar.numberFormat.options.maximumFractionDigits, 1);
+        assert.equal(scoreBar.numberFormat.emptyValCustomText, 'Not reported');
+        assert.include(comparison.query, 'ScorePercent = round(ScorePercent, 1)');
+        assert.notMatch(comparison.query, /coalesce\(ScorePercent,\s*0/i);
         assert.include(comparison.query, '| take 100');
         assert.equal(comparison.exportParameterName, 'EstateReviewSubscription');
         assert.equal(comparison.exportDefaultValue, 'All');
