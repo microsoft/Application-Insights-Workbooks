@@ -144,13 +144,26 @@ describe('Defender for Cloud Estate', () => {
         assert.equal(parameters.find(p => p.name === 'EstateReviewSubscription').value, 'All');
         assert.deepEqual(find('estate_company_views').content.links.map(link => link.subTarget),
             ['briefing', 'priorities', 'incidents', 'assurance', 'zerotrust']);
-        assert.deepEqual(find('estate_company_destinations').content.links.map(link => link.subTarget),
-            ['soc', 'response', 'zerotrust', 'governance']);
         const executive = entries.filter(({ ancestors }) => ancestors.some(a => a.name === 'estate_executive_workspace'));
         for (const { item } of executive.filter(({ item }) => item.type === 3)) {
             assert.deepEqual(item.content.crossComponentResources, item.content.queryType === 0 ?
                 ['{EstateExecutiveSentinelWorkspace}'] : ['{subscriptions}'], item.name);
         }
+    });
+
+    it('keeps workspace navigation in the profile tabs instead of duplicate bottom tab strips', () => {
+        for (const workspace of ['estate_executive_workspace', 'estate_zero_trust_workspace']) {
+            const duplicateTabs = entries.filter(({ item, ancestors }) =>
+                ancestors.some(parent => parent.name === workspace) && item.type === 11 &&
+                item.content.style === 'tabs' && item.content.links.some(link =>
+                    link.linkTarget === 'parameter' &&
+                    ['EstateWorkspace', 'EstateManagerWorkspace'].includes(link.cellValue)));
+            assert.isEmpty(duplicateTabs, workspace);
+        }
+        assert.includeMembers(find('estate_workspaces').content.links.map(link => link.subTarget),
+            ['soc', 'response', 'zerotrust', 'governance']);
+        assert.includeMembers(find('estate_manager_workspaces').content.links.map(link => link.subTarget),
+            ['manager', 'response', 'zerotrust']);
     });
 
     it('routes each profile to eligible lazy workspaces and isolates stored Hunter selections', () => {
