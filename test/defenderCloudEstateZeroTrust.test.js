@@ -223,6 +223,30 @@ describe('Defender for Cloud Estate native Zero Trust checks', () => {
         assert.include(query('estate_zt_mcsb'), 'StandardId =~ "Microsoft-cloud-security-benchmark"');
     });
 
+    it('breaks down scoped DevOps assessment evidence without inventing scan coverage', () => {
+        for (const prefix of ['estate_zt_devops', 'estate_devops_assessment']) {
+            const search = prefix === 'estate_zt_devops' ? 'EstateZtDevopsSearch' : 'EstateAssuranceDevopsSearch';
+            const category = query(prefix + '_categories');
+            const base = category.slice(0, category.indexOf('\n| summarize Records = count()'));
+            assert.include(category, 'by Category, Status\n');
+            for (const suffix of ['_severity_chart', '_state_chart', '_category_detail', '_recommendation_detail']) {
+                const panel = find(prefix + suffix).content;
+                assert.include(panel.query, base);
+                assert.include(panel.query, `{${search}:escape}`);
+                assert.deepEqual(panel.crossComponentResources, ['{subscriptions}']);
+            }
+            assert.include(query(prefix + '_severity_chart'), '| where Status == "Fail"');
+            assert.include(query(prefix + '_severity_chart'), '"Other / not reported"');
+            assert.include(query(prefix + '_state_chart'), 'by Status');
+            assert.include(query(prefix + '_category_detail'), 'by Category, Status, Severity');
+            assert.include(query(prefix + '_recommendation_detail'), 'by Category, Recommendation, AssessmentKey, Status, Severity');
+            for (const suffix of ['_category_detail', '_recommendation_detail']) {
+                assert.include(query(prefix + suffix), '| take 250');
+            }
+            assert.include(find(prefix + '_breakdowns_contract').content.json, 'Onboarding is not scan coverage');
+        }
+    });
+
     it('retains absent AI plans for investigation and only accepts canonical subscription-level records', () => {
         const ai = query('estate_zt_ai_plan_results');
         assert.include(ai, 'join kind=leftouter');
