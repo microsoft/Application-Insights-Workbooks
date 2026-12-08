@@ -332,10 +332,17 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('grounds the CISO overview in scoped inventory, reporting gaps, and current detection evidence', () => {
-        const footprint = find('estate_company_footprint').content;
-        assert.include(footprint.query, 'SelectedSubscriptions = count()');
-        assert.include(footprint.query, 'SecurityConnectorRecords = countif(type =~ "microsoft.security/securityconnectors")');
-        assert.equal(footprint.visualization, 'tiles');
+        const signals = find('estate_company_signals').content;
+        assert.include(signals.query, 'SelectedSubscriptions = count()');
+        assert.include(signals.query,
+            'SecurityConnectorRecords = countif(type =~ "microsoft.security/securityconnectors")');
+        assert.include(signals.query, 'AzureResourceRecords = count()');
+        assert.include(signals.query, '"Area", "Selected visible subscriptions"');
+        assert.include(signals.query, '"Area", "Azure resource records"');
+        assert.include(signals.query, '"Area", "Security connector records"');
+        assert.include(signals.query, '| mv-expand Signal = Signals limit 7');
+        assert.equal(signals.visualization, 'table');
+        assert.isFalse(JSON.stringify(workbook).includes('"name": "estate_company_footprint"'));
         assert.include(find('estate_company_briefing_heading').content.json, 'not confirmed incidents or breaches');
         const coverage = find('estate_company_coverage_chart').content;
         assert.include(coverage.query, '| join kind=leftouter');
