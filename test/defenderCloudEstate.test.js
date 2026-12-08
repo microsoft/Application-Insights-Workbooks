@@ -81,7 +81,7 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
             { parameterName: 'EstateActiveCoverageView', comparison: 'isEqualTo', value: 'cost' });
         assert.deepEqual(find('estate_governance_sections').content.links.map(link => link.subTarget),
-            ['connectors', 'devops', 'compliance', 'zerotrust', 'plans', 'cost']);
+            ['connectors', 'devops', 'coverage', 'compliance', 'zerotrust', 'plans', 'cost']);
         const links = find('estate_sections').content.links;
         assert.deepEqual(links.map(link => link.subTarget),
             ['score', 'alerts', 'attackpath', 'findings', 'assessment']);
@@ -136,6 +136,7 @@ describe('Defender for Cloud Estate', () => {
             { parameterName: 'EstateProfile', comparison: 'isEqualTo', value: 'hunter' });
         assert.deepEqual(navigation.content.links.map(link => [link.cellValue, link.subTarget]), [
             ['EstateCoverageView', 'connectors'], ['EstateCoverageView', 'devops'],
+            ['EstateCoverageView', 'coverage'],
             ['EstateCoverageView', 'compliance'], ['EstateCoverageView', 'zerotrust'], ['EstateCoverageView', 'plans'],
             ['EstateCoverageView', 'cost']
         ]);
@@ -172,7 +173,7 @@ describe('Defender for Cloud Estate', () => {
 
     it('opens full compliance for Manager without inheriting Hunter-only Assurance panels', () => {
         assert.include(find('estate_manager_workspaces').content.links.map(l => l.subTarget), 'governance');
-        for (const hunterTab of ['connectors', 'devops', 'compliance', 'zerotrust', 'plans', 'cost']) {
+        for (const hunterTab of ['connectors', 'devops', 'coverage', 'compliance', 'zerotrust', 'plans', 'cost']) {
             for (const profile of ['manager', 'executive']) {
                 const values = resolve({
                     EstateProfile: profile, EstateWorkspace: 'governance',
@@ -180,11 +181,31 @@ describe('Defender for Cloud Estate', () => {
                 });
                 assert.equal(values.EstateActiveCoverageView, profile === 'manager' ? 'compliance' : 'none');
                 for (const name of ['estate_compliance', 'estate_connector_inventory', 'estate_coverage',
-                    'estate_devops_evidence', 'estate_cost_workspace']) {
+                    'estate_devops_evidence', 'estate_cost_workspace', 'estate_manager_coverage']) {
                     const entry = entries.find(e => e.item.name === name);
                     assert.equal(eligible(entry, values), profile === 'manager' && name === 'estate_compliance',
                         `${profile}/${hunterTab}/${name}`);
                 }
+            }
+        }
+    });
+
+    it('shows Coverage & compliance only in the selected Assurance tab for either technical profile', () => {
+        assert.notInclude(find('estate_manager_views').content.links.map(link => link.subTarget), 'coverage');
+        const names = ['estate_manager_reporting', 'estate_manager_standards', 'estate_manager_connectors'];
+        for (const [profile, workspace, tabs, selector] of [
+            ['hunter', 'EstateWorkspace', 'estate_governance_sections', 'EstateCoverageView'],
+            ['manager', 'EstateManagerWorkspace', 'estate_manager_assurance_sections', 'EstateManagerCoverageView']
+        ]) {
+            const link = find(tabs).content.links.find(option => option.subTarget === 'coverage');
+            assert.equal(link.cellValue, selector);
+            assert.equal(link.linkLabel, 'Coverage & compliance');
+            const state = { EstateProfile: profile, [workspace]: 'governance', [selector]: 'coverage' };
+            for (const name of names) {
+                const entry = entries.find(({ item }) => item.name === name);
+                assert.isTrue(eligible(entry, resolve({ ...state, ShowAiPrompts: 'Off' })), name);
+                assert.isFalse(eligible(entry, resolve({ ...state, [workspace]: 'manager', EstateManagerView: 'coverage' })), name);
+                assert.isFalse(eligible(entry, resolve({ ...state, [selector]: 'compliance' })), name);
             }
         }
     });
@@ -1430,6 +1451,7 @@ describe('Defender for Cloud Estate', () => {
         const scenarios = [
             ['operations_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'manager', EstateManagerView: 'posture' }],
             ['remediation_queue_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'manager', EstateManagerView: 'remediation' }],
+            ['coverage_review_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'governance', EstateManagerCoverageView: 'coverage' }],
             ['priorities_executive', { EstateProfile: 'executive', EstateLeadershipView: 'priorities' }],
             ['priorities_hunter', { EstateProfile: 'hunter', EstateWorkspace: 'executive', EstateExecutiveView: 'priorities' }],
             ['alert_triage', { EstateProfile: 'hunter', EstateWorkspace: 'soc', EstateSection: 'alerts' }],
