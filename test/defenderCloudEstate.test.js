@@ -769,6 +769,19 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
+    it('links each reported score scope to its own resource without fabricating a target', () => {
+        const score = find('subscription_secure_scores').content;
+        assert.include(score.query, 'ScoreScopeId = extract("(?i)^(.*)/providers/microsoft.security/securescores/[^/]+$", 1, id)');
+        assert.include(score.query, 'ScoreScopeId =~ strcat("/subscriptions/", subscriptionId), "Subscription", extract("([^/]+)$", 1, ScoreScopeId)');
+        assert.include(score.query, '| project subscriptionId, secScore, env, ScoreScope, ScoreScopeId');
+        assert.deepEqual(score.gridSettings.formatters.find(f => f.columnMatch === 'ScoreScope'), {
+            columnMatch: 'ScoreScope', formatter: 1,
+            formatOptions: { linkColumn: 'ScoreScopeId', linkTarget: 'Resource' }
+        });
+        assert.deepEqual(score.gridSettings.formatters.find(f => f.columnMatch === 'ScoreScopeId'),
+            { columnMatch: 'ScoreScopeId', formatter: 5 });
+    });
+
     it('links the recommendation-state view to the detailed remediation list with scope guidance', () => {
         const posture = find('estate_posture').content.items;
         const handoff = posture.find(item => item.name === 'estate_posture_recommendation_handoff');
