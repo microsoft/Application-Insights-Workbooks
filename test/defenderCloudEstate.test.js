@@ -66,7 +66,7 @@ describe('Defender for Cloud Estate', () => {
         assert.notInclude(parameters.map(p => p.name), 'Subscriptions');
         assert.notInclude(parameters.map(p => p.name), 'Subscription');
         assert.equal(new Set(parameters.map(p => p.name)).size, parameters.length);
-        assert.equal(parameters.find(p => p.name === 'EstateSection').value, 'posture');
+        assert.equal(parameters.find(p => p.name === 'EstateSection').value, 'score');
         assert.equal(parameters.find(p => p.name === 'ShowAdditionalInformation').value, 'On');
         assert.notMatch(JSON.stringify(workbook), /\{(?:Subscription|Subscriptions)(?=[:}])/);
         for (const name of ['subscription_secure_scores', 'queryAzure', 'ComplianceCoverage']) {
@@ -84,10 +84,9 @@ describe('Defender for Cloud Estate', () => {
             ['connectors', 'devops', 'compliance', 'plans', 'cost']);
         const links = find('estate_sections').content.links;
         assert.deepEqual(links.map(link => link.subTarget),
-            ['posture', 'score', 'alerts', 'attackpath', 'findings', 'assessment']);
+            ['score', 'alerts', 'attackpath', 'findings', 'assessment']);
         for (const [name, tab] of [
-            ['estate_posture', 'posture'], ['estate_alerts', 'alerts'],
-            ['estate_attack_paths', 'attackpath'], ['estate_remediation', 'assessment'],
+            ['estate_alerts', 'alerts'], ['estate_attack_paths', 'attackpath'], ['estate_remediation', 'assessment'],
             ['estate_findings', 'findings'], ['estate_score_workspace', 'score']
         ]) {
             const item = find(name);
@@ -105,6 +104,27 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_cost_sections').content.links.map(link => link.subTarget),
             ['summary', 'breakdown', 'serverless', 'api', 'pricing']);
         assert.isFalse(entries.some(({ item }) => item.conditionalVisibility?.parameterName === 'tab'));
+    });
+
+    it('moves reported-scope and recommendation-state charts into their destination tabs', () => {
+        assert.isFalse(entries.some(({ item }) => item.name === 'estate_posture'));
+        const scoreChart = find('subscription_secure_scores');
+        assert.equal(scoreChart.content.title, 'Secure score by reported scope - lowest first');
+        assert.deepEqual(scoreChart.content.crossComponentResources, ['{subscriptions}']);
+        assert.equal(scoreChart.content.visualization, 'table');
+        assert.include(entries.find(({ item }) => item === scoreChart).ancestors.map(item => item.name),
+            'estate_score_subscriptions');
+
+        const recommendations = find('estate_remediation_recommendations');
+        const chart = recommendations.content.items[0];
+        assert.equal(chart.name, 'estate_recommendation_states');
+        assert.equal(chart.content.visualization, 'piechart');
+        assert.deepEqual(chart.content.crossComponentResources, ['{subscriptions}']);
+        assert.deepEqual(recommendations.conditionalVisibility, {
+            parameterName: 'EstateRemediationView', comparison: 'isEqualTo', value: 'recommendations'
+        });
+        assert.deepEqual(find('estate_remediation_views').content.links.map(link => link.subTarget),
+            ['recommendations', 'governance']);
     });
 
     it('uses one Hunter assurance tab strip with profile-aware effective selection', () => {
@@ -960,23 +980,14 @@ describe('Defender for Cloud Estate', () => {
             { columnMatch: 'ScoreScopeId', formatter: 5 });
     });
 
-    it('links the recommendation-state view to the detailed remediation list with scope guidance', () => {
-        const posture = find('estate_posture').content.items;
-        const handoff = posture.find(item => item.name === 'estate_posture_recommendation_handoff');
-        const link = posture.find(item => item.name === 'estate_posture_recommendation_link');
-        assert.ok(handoff);
-        assert.include(handoff.content.json, 'Remediation → Recommendations & resources');
-        assert.include(handoff.content.json, 'scoped to selected subscriptions and capped at 100 records');
-        assert.deepEqual(link.content.links.map(({ cellValue, linkTarget, linkLabel, subTarget }) =>
-            ({ cellValue, linkTarget, linkLabel, subTarget })), [{
-            cellValue: 'EstateSection',
-            linkTarget: 'parameter',
-            linkLabel: 'Open detailed recommendations',
-            subTarget: 'assessment'
-        }]);
+    it('keeps recommendation state summary and detailed evidence together in Remediations', () => {
         assert.equal(find('wkbk_main_param').content.parameters
             .find(parameter => parameter.name === 'EstateRemediationView').value, 'recommendations');
-        assert.ok(find('estate_remediation_recommendations'));
+        const recommendations = find('estate_remediation_recommendations').content.items;
+        const summary = recommendations.find(item => item.name === 'estate_recommendation_states');
+        assert.ok(summary);
+        assert.equal(summary.content.visualization, 'piechart');
+        assert.include(recommendations.map(item => item.name), 'clear_recommendation_selection');
     });
 
     it('compares accessible and selected scope in Diagnostics without a redundant show/hide toggle', () => {
