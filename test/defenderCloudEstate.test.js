@@ -467,6 +467,23 @@ describe('Defender for Cloud Estate', () => {
         })));
     });
 
+    it('shows the Executive incident field guide only for that view without hiding the incident scope contract', () => {
+        const guide = entries.find(({ item }) => item.name === 'estate_company_incident_guide');
+        const contract = entries.find(({ item }) => item.name === 'estate_company_incident_contract');
+        const source = entries.find(({ item }) => item.name === 'estate_company_incident_source');
+        const context = { EstateProfile: 'executive', EstateLeadershipView: 'incidents', ShowAiPrompts: 'Off' };
+        assert.isTrue(eligible(guide, resolve({ ...context, ShowAdditionalInformation: 'On' })));
+        const noTips = resolve({ ...context, ShowAdditionalInformation: 'Off' });
+        assert.isFalse(eligible(guide, noTips));
+        assert.isTrue(eligible(contract, noTips));
+        assert.isTrue(eligible(source, noTips));
+        assert.include(guide.item.content.json, '30-day closure window');
+        assert.include(guide.item.content.json, 'sample counts');
+        assert.isFalse(eligible(guide, resolve({
+            ...context, EstateLeadershipView: 'briefing', ShowAdditionalInformation: 'On'
+        })));
+    });
+
     it('keeps executive incident and MTTR evidence opt-in with independent workspace validation', () => {
         const source = find('estate_company_incident_source').content.parameters;
         assert.deepEqual(source[0].crossComponentResources, ['{subscriptions}']);
