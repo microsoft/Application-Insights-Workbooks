@@ -131,7 +131,10 @@ describe('Defender for Cloud Estate native Zero Trust checks', () => {
             assert.equal(find(name).content.loadType, 'explicit', name);
         }
         assert.deepEqual(find('estate_zero_trust_workspace').conditionalVisibility,
-            { parameterName: 'EstateActiveWorkspace', comparison: 'isEqualTo', value: 'zerotrust' });
+            { parameterName: 'EstateActiveCoverageView', comparison: 'isEqualTo', value: 'zerotrust' });
+        assert.include(find('estate_governance_workspace').content.items, find('estate_zero_trust_workspace'));
+        assert.deepEqual(find('estate_manager_assurance_sections').content.links.map(l => [l.cellValue, l.subTarget]),
+            [['EstateManagerCoverageView', 'compliance'], ['EstateManagerCoverageView', 'zerotrust']]);
     });
 
     it('revalidates resource IDs into fresh server-derived values before any explicit ARM request', () => {

@@ -77,11 +77,11 @@ describe('Defender for Cloud Estate', () => {
 
     it('prioritizes SOC and assurance workspaces and loads reference panes on demand', () => {
         assert.deepEqual(find('estate_workspaces').content.links.map(link => link.subTarget),
-            ['executive', 'soc', 'response', 'zerotrust', 'governance', 'manager', 'diagnostics']);
+            ['executive', 'soc', 'response', 'governance', 'manager', 'diagnostics']);
         assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
             { parameterName: 'EstateActiveCoverageView', comparison: 'isEqualTo', value: 'cost' });
         assert.deepEqual(find('estate_governance_sections').content.links.map(link => link.subTarget),
-            ['connectors', 'devops', 'compliance', 'plans', 'cost']);
+            ['connectors', 'devops', 'compliance', 'zerotrust', 'plans', 'cost']);
         const links = find('estate_sections').content.links;
         assert.deepEqual(links.map(link => link.subTarget),
             ['score', 'alerts', 'attackpath', 'findings', 'assessment']);
@@ -136,7 +136,7 @@ describe('Defender for Cloud Estate', () => {
             { parameterName: 'EstateProfile', comparison: 'isEqualTo', value: 'hunter' });
         assert.deepEqual(navigation.content.links.map(link => [link.cellValue, link.subTarget]), [
             ['EstateCoverageView', 'connectors'], ['EstateCoverageView', 'devops'],
-            ['EstateCoverageView', 'compliance'], ['EstateCoverageView', 'plans'],
+            ['EstateCoverageView', 'compliance'], ['EstateCoverageView', 'zerotrust'], ['EstateCoverageView', 'plans'],
             ['EstateCoverageView', 'cost']
         ]);
         for (const [name, view] of [
@@ -172,11 +172,27 @@ describe('Defender for Cloud Estate', () => {
 
     it('opens full compliance for Manager without inheriting Hunter-only Assurance panels', () => {
         assert.include(find('estate_manager_workspaces').content.links.map(l => l.subTarget), 'governance');
-        for (const hunterTab of ['connectors', 'devops', 'compliance', 'plans', 'cost']) {
+        for (const hunterTab of ['connectors', 'devops', 'compliance', 'zerotrust', 'plans', 'cost']) {
             for (const profile of ['manager', 'executive']) {
                 const values = resolve({
                     EstateProfile: profile, EstateWorkspace: 'governance',
                     EstateManagerWorkspace: 'governance', EstateCoverageView: hunterTab
+                });
+
+                it('shows the Zero Trust evidence and prompt only in the selected Assurance tab', () => {
+                    const chart = entries.find(({ item }) => item.name === 'estate_zt_chart');
+                    const prompt = entries.find(({ item }) => item.name === 'estate_ai_field_guide_zero_trust');
+                    for (const [profile, workspace, tab] of [
+                        ['hunter', 'EstateWorkspace', 'EstateCoverageView'],
+                        ['manager', 'EstateManagerWorkspace', 'EstateManagerCoverageView']
+                    ]) {
+                        const state = { EstateProfile: profile, [workspace]: 'governance', [tab]: 'zerotrust' };
+                        assert.isTrue(eligible(chart, resolve({ ...state, ShowAiPrompts: 'Off' })));
+                        assert.isTrue(eligible(prompt, resolve({ ...state, ShowAiPrompts: 'On' })));
+                        assert.isFalse(eligible(prompt, resolve({ ...state, ShowAiPrompts: 'Off' })));
+                        assert.isFalse(eligible(chart, resolve({ ...state, [tab]: 'compliance' })));
+                        assert.isFalse(eligible(chart, resolve({ ...state, [workspace]: 'diagnostics' })));
+                    }
                 });
                 assert.equal(values.EstateActiveCoverageView, profile === 'manager' ? 'compliance' : 'none');
                 for (const name of ['estate_compliance', 'estate_connector_inventory', 'estate_coverage',
@@ -206,7 +222,7 @@ describe('Defender for Cloud Estate', () => {
             EstateDevopsSourceView: 'code'
         });
         const managerValues = resolve({
-            EstateProfile: 'manager', EstateManagerWorkspace: 'zerotrust', EstateZeroTrustView: 'devops',
+            EstateProfile: 'manager', EstateManagerWorkspace: 'governance', EstateManagerCoverageView: 'zerotrust', EstateZeroTrustView: 'devops',
             EstateWorkspace: 'governance', EstateCoverageView: 'devops', EstateDevopsSourceView: 'code'
         });
         const hunterPostureValues = resolve({
@@ -236,7 +252,7 @@ describe('Defender for Cloud Estate', () => {
             assert.isFalse(eligible(entry(name), executiveValues), name);
         }
         assert.isTrue(eligible(entry('estate_zt_devops_source_summary'), resolve({
-            EstateProfile: 'hunter', EstateWorkspace: 'zerotrust', EstateZeroTrustView: 'devops'
+            EstateProfile: 'hunter', EstateWorkspace: 'governance', EstateCoverageView: 'zerotrust', EstateZeroTrustView: 'devops'
         })));
         assert.isTrue(eligible(entry('estate_company_devops_source_summary'), resolve({
             EstateProfile: 'hunter', EstateWorkspace: 'executive', EstateExecutiveView: 'assurance'
@@ -294,9 +310,9 @@ describe('Defender for Cloud Estate', () => {
             assert.isEmpty(duplicateTabs, workspace);
         }
         assert.includeMembers(find('estate_workspaces').content.links.map(link => link.subTarget),
-            ['soc', 'response', 'zerotrust', 'governance']);
-        assert.includeMembers(find('estate_manager_workspaces').content.links.map(link => link.subTarget),
-            ['manager', 'response', 'zerotrust']);
+            ['soc', 'response', 'governance']);
+        assert.deepEqual(find('estate_manager_workspaces').content.links.map(link => link.subTarget),
+            ['manager', 'response', 'governance', 'diagnostics']);
     });
 
     it('routes each profile to eligible lazy workspaces and isolates stored Hunter selections', () => {
@@ -322,7 +338,7 @@ describe('Defender for Cloud Estate', () => {
                 const active = workspaceItems.filter(item => shown(item, state));
                 assert.deepEqual(active.map(i => i.name), tab.subTarget === 'governance' ?
                     ['estate_governance_workspace', 'estate_cost_workspace_scope'] :
-                    [`estate_${tab.subTarget === 'zerotrust' ? 'zero_trust' : tab.subTarget}_workspace`]);
+                    [`estate_${tab.subTarget}_workspace`]);
                 active.forEach(i => assert.equal(i.content.loadType, 'lazy', i.name));
             }
             assert.equal(values.EstateActiveReviewSubscription, profile === 'hunter' ? 'focused-subscription' : 'All');
@@ -1422,9 +1438,9 @@ describe('Defender for Cloud Estate', () => {
             ['backlog_review_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'response', EstateResponseView: 'backlog' }],
             ['backlog_review_hunter', { EstateProfile: 'hunter', EstateWorkspace: 'response', EstateResponseView: 'backlog' }],
             ['closure_review_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'response', EstateResponseView: 'incidents' }],
-            ['configuration_checks_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'zerotrust', EstateZeroTrustView: 'checks' }],
-            ['configuration_checks_hunter', { EstateProfile: 'hunter', EstateWorkspace: 'zerotrust', EstateZeroTrustView: 'checks' }],
-            ['devops_assurance_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'zerotrust', EstateZeroTrustView: 'devops' }],
+            ['configuration_checks_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'governance', EstateManagerCoverageView: 'zerotrust', EstateZeroTrustView: 'checks' }],
+            ['configuration_checks_hunter', { EstateProfile: 'hunter', EstateWorkspace: 'governance', EstateCoverageView: 'zerotrust', EstateZeroTrustView: 'checks' }],
+            ['devops_assurance_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'governance', EstateManagerCoverageView: 'zerotrust', EstateZeroTrustView: 'devops' }],
             ['cost_review', { EstateProfile: 'hunter', EstateWorkspace: 'governance', EstateCoverageView: 'cost', EstateCostView: 'summary' }],
             ['export_health', { EstateProfile: 'hunter', EstateWorkspace: 'diagnostics', EstateDiagnosticsView: 'exports' }],
             ['resource_diagnostics', { EstateProfile: 'manager', EstateManagerWorkspace: 'diagnostics', EstateManagerDiagnosticsView: 'resource' }]
