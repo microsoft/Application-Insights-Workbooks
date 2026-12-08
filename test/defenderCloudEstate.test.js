@@ -515,9 +515,36 @@ describe('Defender for Cloud Estate', () => {
         assert.include(find('estate_company_assurance_limits').content.json, 'not a trend');
     });
 
-    it('counts accessible and selected subscription scopes separately without a reset button', () => {
-        assert.deepEqual(find('estate_accessible_subscriptions').content.crossComponentResources, ['value::all']);
-        assert.deepEqual(find('estate_selected_subscriptions').content.crossComponentResources, ['{subscriptions}']);
+    it('compares accessible and selected subscriptions in one chart with opt-in diagnostics', () => {
+        const selected = find('estate_scope_selected_count').content.parameters[0];
+        assert.deepEqual(selected.crossComponentResources, ['{subscriptions}']);
+        assert.include(selected.query, 'SelectedCount = count()');
+        const chart = find('estate_scope_comparison').content;
+        assert.deepEqual(chart.crossComponentResources, ['value::all']);
+        assert.equal(chart.visualization, 'barchart');
+        assert.deepEqual(chart.chartSettings.yAxis, ['Subscriptions']);
+        assert.include(chart.query, 'AccessibleCount = count()');
+        assert.include(chart.query, 'tolong("{EstateSelectedSubscriptionCount:escape}")');
+        assert.include(chart.query, '| where isnotnull(SelectedCount)');
+        assert.include(chart.query, 'pack("Scope", "Accessible in current directory", "Subscriptions", AccessibleCount)');
+        assert.include(chart.query, 'pack("Scope", "Selected for this workbook", "Subscriptions", SelectedCount)');
+        assert.include(chart.query, '| mv-expand ScopeCount = ScopeCounts limit 2');
+        assert.deepEqual(find('wkbk_main_param').content.parameters.find(p => p.name === 'EstateScopeDiagnostics').value, 'Off');
+        assert.deepEqual(find('estate_scope_diagnostics').conditionalVisibility,
+            { parameterName: 'EstateScopeDiagnostics', comparison: 'isEqualTo', value: 'On' });
+        assert.deepEqual(find('estate_scope_diagnostics_show').content.links.map(link => link.subTarget), ['On']);
+        assert.deepEqual(find('estate_scope_diagnostics_hide').content.links.map(link => link.subTarget), ['Off']);
+        const accessible = find('estate_scope_accessible_detail').content;
+        const detail = find('estate_scope_selected_detail').content;
+        assert.deepEqual(accessible.crossComponentResources, ['value::all']);
+        assert.deepEqual(detail.crossComponentResources, ['{subscriptions}']);
+        assert.equal(accessible.query, detail.query);
+        for (const table of [accessible, detail]) {
+            assert.equal(table.visualization, 'table');
+            assert.include(table.query, 'SubscriptionId = subscriptionId');
+            assert.include(table.query, 'ReportedState = tostring(properties.state)');
+            assert.equal(table.gridSettings.rowLimit, 1000);
+        }
         assert.isFalse(entries.some(({ item }) => item.name === 'estate_reset_scope'));
         assert.isFalse(entries.some(({ item }) => item.type === 11 && item.content.links?.some(link =>
             link.cellValue === 'subscriptions' && link.subTarget === 'value::all')));
