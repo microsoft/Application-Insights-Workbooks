@@ -187,8 +187,8 @@
             "type": 3,
             "content": {
               "version": "KqlItem/1.0",
-              "query": "let HealthChecks = WVDCheckpoints\r\n| where Source == \"Client\" and Name == \"OnHealthCheckJobCompleted\"\r\n| project TimeGenerated, CorrelationId, UserName, Checks = todynamic(tostring(todynamic(tostring(Parameters)).HealthCheckJobResult))\r\n| mv-expand Check = Checks\r\n| extend CheckType = tostring(Check.HealthCheckType), CheckState = tostring(Check.State), Details = todynamic(tostring(Check.Details))\r\n| extend Items = case(\r\n    CheckType == \"EndpointReachability\" and gettype(Details) == \"array\", Details,\r\n    CheckType == \"TlsInspection\" and gettype(Details.RouteResults) == \"array\", Details.RouteResults,\r\n    dynamic([]))\r\n| mv-apply Item = Items on (\r\n    extend GatewayHost = tolower(tostring(parse_url(tostring(Item.Url)).Host)), Proxied = isnotempty(tostring(Item.ProxyUsed))\r\n    // Private Link gateway host names start with the host pool ID\r\n    | extend PrivateGateway = GatewayHost has \"rdgateway\" and GatewayHost matches regex @\"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.\"\r\n    | extend PublicGateway = GatewayHost has \"rdgateway\" and not(PrivateGateway)\r\n    | summarize\r\n        PublicGatewayChecked = countif(PublicGateway), PublicGatewayProxied = countif(PublicGateway and Proxied),\r\n        PrivateGatewayChecked = countif(PrivateGateway), PrivateGatewayProxied = countif(PrivateGateway and Proxied),\r\n        RoutesInspected = countif(tobool(Item.IsTlsInspected) == true)\r\n    )\r\n| summarize\r\n    CheckTime = min(TimeGenerated),\r\n    CheckUser = take_anyif(UserName, isnotempty(UserName)),\r\n    TurnChecked = countif(CheckType == \"RdpShortpathCompatibility\" and isnotnull(tobool(Details.IsGlobalAvdTurnServerReachable))),\r\n    TurnUnreachable = countif(CheckType == \"RdpShortpathCompatibility\" and tobool(Details.IsGlobalAvdTurnServerReachable) == false),\r\n    VpnChecked = countif(CheckType == \"NetworkVpn\" and (isnotnull(tobool(Details.IsTcpIpTrafficRoutedThroughVpn)) or isnotnull(tobool(Details.IsStunTurnTrafficRoutedThroughVpn)))),\r\n    VpnRouted = countif(CheckType == \"NetworkVpn\" and (tobool(Details.IsTcpIpTrafficRoutedThroughVpn) == true or tobool(Details.IsStunTurnTrafficRoutedThroughVpn) == true)),\r\n    PublicGatewayChecked = sum(PublicGatewayChecked), PublicGatewayProxied = sum(PublicGatewayProxied),\r\n    PrivateGatewayChecked = sum(PrivateGatewayChecked), PrivateGatewayProxied = sum(PrivateGatewayProxied),\r\n    TlsChecked = countif(CheckType == \"TlsInspection\" and (isnotnull(tobool(Details.AnyHostInspected)) or gettype(Details.RouteResults) == \"array\")),\r\n    TlsInspected = countif(CheckType == \"TlsInspection\" and (tobool(Details.AnyHostInspected) == true or RoutesInspected > 0)),\r\n    EndpointsChecked = countif(CheckType == \"EndpointReachability\" and CheckState in (\"Passed\", \"Warning\", \"Failed\")),\r\n    EndpointsFailed = countif(CheckType == \"EndpointReachability\" and CheckState == \"Failed\"),\r\n    EndpointsWarning = countif(CheckType == \"EndpointReachability\" and CheckState == \"Warning\")\r\n    by CorrelationId;\r\nlet Connections = WVDConnections\r\n| extend UdpUse = tostring(column_ifexists(\"UdpUse\", \"\")), TransportType = tostring(column_ifexists(\"TransportType\", \"\")), IsClientPrivateLink = tostring(column_ifexists(\"IsClientPrivateLink\", \"\"))\r\n| extend TransportTime = iff(UdpUse !in (\"\", \"<>\") or TransportType !in (\"\", \"<>\"), TimeGenerated, datetime(null))\r\n| summarize\r\n    StartTime = min(TimeGenerated),\r\n    UserName = take_anyif(UserName, isnotempty(UserName)),\r\n    SessionHostName = take_anyif(SessionHostName, isnotempty(SessionHostName)),\r\n    ClientType = take_anyif(ClientType, isnotempty(ClientType)),\r\n    ClientVersion = take_anyif(ClientVersion, isnotempty(ClientVersion)),\r\n    ClientPrivateLink = countif(IsClientPrivateLink =~ \"True\") > 0,\r\n    arg_max(TransportTime, UdpUse, TransportType)\r\n    by CorrelationId;\r\nlet Results = HealthChecks\r\n| join kind=leftouter Connections on CorrelationId\r\n| extend\r\n    UserName = coalesce(UserName, CheckUser, \"Unknown\"),\r\n    SessionHost = iff(isempty(SessionHostName), \"Unknown\", trim_end(@\"\\..*\", SessionHostName)),\r\n    Client = iff(isempty(ClientType), \"Unknown\", strcat(replace_string(ClientType, \"com.microsoft.rdc.\", \"\"), \" \", ClientVersion)),\r\n    // Proxy use is read from the gateway that the connection used\r\n    UsePrivateGateway = iff(ClientPrivateLink == true and PrivateGatewayChecked > 0, true, false)\r\n| extend\r\n    ProxyChecked = iff(UsePrivateGateway, PrivateGatewayChecked, PublicGatewayChecked) > 0,\r\n    ProxyRouted = iff(UsePrivateGateway, PrivateGatewayProxied, PublicGatewayProxied) > 0\r\n| extend\r\n    Turn = case(TurnUnreachable > 0, \"Fail\", TurnChecked > 0, \"Pass\", \"Not evaluated\"),\r\n    VpnProxy = case(VpnRouted > 0 or ProxyRouted, \"Warn\", VpnChecked > 0 or ProxyChecked, \"Pass\", \"Not evaluated\"),\r\n    Tls = case(TlsInspected > 0, \"Fail\", TlsChecked > 0, \"Pass\", \"Not evaluated\"),\r\n    Endpoints = case(EndpointsFailed > 0, \"Fail\", EndpointsWarning > 0, \"Warn\", EndpointsChecked > 0, \"Pass\", \"Not evaluated\")\r\n| extend HasIssue = Turn == \"Fail\" or VpnProxy == \"Warn\" or Tls == \"Fail\" or Endpoints in (\"Fail\", \"Warn\");\r\nlet Catalog = datatable(Order:int, CheckId:string, Check:string, Effect:string, Guidance:string, Link:string)\r\n[\r\n    1, \"Turn\", \"TURN relay not reachable\", \"Connections can't use the UDP relay and may fall back to TCP.\", \"Allow UDP 3478 to the TURN relay\", \"https://learn.microsoft.com/azure/virtual-desktop/rdp-shortpath#network-configuration\",\r\n    2, \"VpnProxy\", \"RDP routed through VPN or proxy\", \"Adds latency and can block UDP, so connections may fall back to TCP.\", \"Bypass VPN and proxy for RDP traffic\", \"https://learn.microsoft.com/windows-365/enterprise/optimization-of-rdp#2-bypass-vpn-and-secure-web-gateway-tunnels\",\r\n    3, \"Tls\", \"TLS inspection on RDP traffic\", \"Adds latency and can cause connection failures or disconnects.\", \"Exclude RDP traffic from TLS inspection\", \"https://learn.microsoft.com/windows-365/enterprise/optimization-of-rdp#1-disabling-tls-inspection\",\r\n    4, \"Endpoints\", \"Required endpoints not reachable\", \"Sign-in, feed discovery, or connections can fail.\", \"Allow access to the required endpoints\", \"https://learn.microsoft.com/azure/virtual-desktop/required-fqdn-endpoint#end-user-devices\"\r\n];\r\nlet Summary = Results\r\n| mv-expand Result = pack_array(\r\n    bag_pack(\"CheckId\", \"Turn\", \"Verdict\", Turn),\r\n    bag_pack(\"CheckId\", \"VpnProxy\", \"Verdict\", VpnProxy),\r\n    bag_pack(\"CheckId\", \"Tls\", \"Verdict\", Tls),\r\n    bag_pack(\"CheckId\", \"Endpoints\", \"Verdict\", Endpoints))\r\n| extend CheckId = tostring(Result.CheckId), Verdict = tostring(Result.Verdict)\r\n| where Verdict != \"Not evaluated\"\r\n| summarize Evaluated = count(), Failed = countif(Verdict == \"Fail\"), Warned = countif(Verdict == \"Warn\"), Users = dcountif(UserName, Verdict in (\"Fail\", \"Warn\")) by CheckId;\r\nCatalog\r\n| join kind=leftouter Summary on CheckId\r\n| extend Evaluated = coalesce(Evaluated, 0), Failed = coalesce(Failed, 0), Warned = coalesce(Warned, 0), Users = coalesce(Users, 0)\r\n| extend Connections = Failed + Warned, Verdict = case(Failed > 0, \"Fail\", Warned > 0, \"Warn\", Evaluated > 0, \"Pass\", \"Not evaluated\")\r\n| extend AffectedPercent = iff(Evaluated > 0, round(100.0 * Connections / Evaluated, 1), real(null))\r\n| order by Order asc\r\n| project View = \"Check\", Key = CheckId, Label = Check, Check, Verdict, Connections, AffectedPercent, Users, Effect, Guidance, Link",
-              "size": 4,
+              "query": "let HealthChecks = WVDCheckpoints\r\n| where Source == \"Client\" and Name == \"OnHealthCheckJobCompleted\"\r\n| project TimeGenerated, CorrelationId, UserName, Checks = todynamic(tostring(todynamic(tostring(Parameters)).HealthCheckJobResult))\r\n| mv-expand Check = Checks\r\n| extend CheckType = tostring(Check.HealthCheckType), CheckState = tostring(Check.State), Details = todynamic(tostring(Check.Details))\r\n| extend Items = case(\r\n    CheckType == \"EndpointReachability\" and gettype(Details) == \"array\", Details,\r\n    CheckType == \"TlsInspection\" and gettype(Details.RouteResults) == \"array\", Details.RouteResults,\r\n    dynamic([]))\r\n| mv-apply Item = Items on (\r\n    extend GatewayHost = tolower(tostring(parse_url(tostring(Item.Url)).Host)), Proxied = isnotempty(tostring(Item.ProxyUsed))\r\n    // Private Link gateway host names start with the host pool ID\r\n    | extend PrivateGateway = GatewayHost has \"rdgateway\" and GatewayHost matches regex @\"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.\"\r\n    | extend PublicGateway = GatewayHost has \"rdgateway\" and not(PrivateGateway)\r\n    | summarize\r\n        PublicGatewayChecked = countif(PublicGateway), PublicGatewayProxied = countif(PublicGateway and Proxied),\r\n        PrivateGatewayChecked = countif(PrivateGateway), PrivateGatewayProxied = countif(PrivateGateway and Proxied),\r\n        RoutesInspected = countif(tobool(Item.IsTlsInspected) == true)\r\n    )\r\n| summarize\r\n    CheckTime = min(TimeGenerated),\r\n    CheckUser = take_anyif(UserName, isnotempty(UserName)),\r\n    TurnChecked = countif(CheckType == \"RdpShortpathCompatibility\" and isnotnull(tobool(Details.IsGlobalAvdTurnServerReachable))),\r\n    TurnUnreachable = countif(CheckType == \"RdpShortpathCompatibility\" and tobool(Details.IsGlobalAvdTurnServerReachable) == false),\r\n    VpnChecked = countif(CheckType == \"NetworkVpn\" and (isnotnull(tobool(Details.IsTcpIpTrafficRoutedThroughVpn)) or isnotnull(tobool(Details.IsStunTurnTrafficRoutedThroughVpn)))),\r\n    VpnRouted = countif(CheckType == \"NetworkVpn\" and (tobool(Details.IsTcpIpTrafficRoutedThroughVpn) == true or tobool(Details.IsStunTurnTrafficRoutedThroughVpn) == true)),\r\n    PublicGatewayChecked = sum(PublicGatewayChecked), PublicGatewayProxied = sum(PublicGatewayProxied),\r\n    PrivateGatewayChecked = sum(PrivateGatewayChecked), PrivateGatewayProxied = sum(PrivateGatewayProxied),\r\n    TlsChecked = countif(CheckType == \"TlsInspection\" and (isnotnull(tobool(Details.AnyHostInspected)) or gettype(Details.RouteResults) == \"array\")),\r\n    TlsInspected = countif(CheckType == \"TlsInspection\" and (tobool(Details.AnyHostInspected) == true or RoutesInspected > 0)),\r\n    EndpointsChecked = countif(CheckType == \"EndpointReachability\" and CheckState in (\"Passed\", \"Warning\", \"Failed\")),\r\n    EndpointsFailed = countif(CheckType == \"EndpointReachability\" and CheckState == \"Failed\"),\r\n    EndpointsWarning = countif(CheckType == \"EndpointReachability\" and CheckState == \"Warning\")\r\n    by CorrelationId;\r\nlet Connections = WVDConnections\r\n| extend UdpUse = tostring(column_ifexists(\"UdpUse\", \"\")), TransportType = tostring(column_ifexists(\"TransportType\", \"\")), IsClientPrivateLink = tostring(column_ifexists(\"IsClientPrivateLink\", \"\"))\r\n| extend TransportTime = iff(UdpUse !in (\"\", \"<>\") or TransportType !in (\"\", \"<>\"), TimeGenerated, datetime(null))\r\n| summarize\r\n    StartTime = min(TimeGenerated),\r\n    UserName = take_anyif(UserName, isnotempty(UserName)),\r\n    SessionHostName = take_anyif(SessionHostName, isnotempty(SessionHostName)),\r\n    ClientType = take_anyif(ClientType, isnotempty(ClientType)),\r\n    ClientVersion = take_anyif(ClientVersion, isnotempty(ClientVersion)),\r\n    ClientPrivateLink = countif(IsClientPrivateLink =~ \"True\") > 0,\r\n    arg_max(TransportTime, UdpUse, TransportType)\r\n    by CorrelationId;\r\nlet Results = HealthChecks\r\n| join kind=leftouter Connections on CorrelationId\r\n| extend\r\n    UserName = coalesce(UserName, CheckUser, \"Unknown\"),\r\n    SessionHost = iff(isempty(SessionHostName), \"Unknown\", trim_end(@\"\\..*\", SessionHostName)),\r\n    Client = iff(isempty(ClientType), \"Unknown\", strcat(replace_string(ClientType, \"com.microsoft.rdc.\", \"\"), \" \", ClientVersion)),\r\n    // Proxy use is read from the gateway that the connection used\r\n    UsePrivateGateway = iff(ClientPrivateLink == true and PrivateGatewayChecked > 0, true, false)\r\n| extend\r\n    ProxyChecked = iff(UsePrivateGateway, PrivateGatewayChecked, PublicGatewayChecked) > 0,\r\n    ProxyRouted = iff(UsePrivateGateway, PrivateGatewayProxied, PublicGatewayProxied) > 0\r\n| extend\r\n    Turn = case(TurnUnreachable > 0, \"Fail\", TurnChecked > 0, \"Pass\", \"Not evaluated\"),\r\n    VpnProxy = case(VpnRouted > 0 or ProxyRouted, \"Warn\", VpnChecked > 0 or ProxyChecked, \"Pass\", \"Not evaluated\"),\r\n    Tls = case(TlsInspected > 0, \"Fail\", TlsChecked > 0, \"Pass\", \"Not evaluated\"),\r\n    Endpoints = case(EndpointsFailed > 0, \"Fail\", EndpointsWarning > 0, \"Warn\", EndpointsChecked > 0, \"Pass\", \"Not evaluated\")\r\n| extend HasIssue = Turn == \"Fail\" or VpnProxy == \"Warn\" or Tls == \"Fail\" or Endpoints in (\"Fail\", \"Warn\");\r\nlet Catalog = datatable(Order:int, CheckId:string, Check:string, Effect:string, Guidance:string, Link:string)\r\n[\r\n    1, \"Turn\", \"TURN relay not reachable\", \"No UDP relay; may fall back to TCP\", \"Allow UDP 3478 to TURN relays\", \"https://learn.microsoft.com/azure/virtual-desktop/rdp-shortpath#network-configuration\",\r\n    2, \"VpnProxy\", \"RDP routed through VPN or proxy\", \"Adds latency; may block UDP\", \"Bypass VPN and proxy for RDP\", \"https://learn.microsoft.com/windows-365/enterprise/optimization-of-rdp#2-bypass-vpn-and-secure-web-gateway-tunnels\",\r\n    3, \"Tls\", \"TLS inspection on RDP traffic\", \"Adds latency; may drop connections\", \"Exclude RDP from TLS inspection\", \"https://learn.microsoft.com/windows-365/enterprise/optimization-of-rdp#1-disabling-tls-inspection\",\r\n    4, \"Endpoints\", \"Required endpoints not reachable\", \"Sign-in, feed, or connections may fail\", \"Allow the required endpoints\", \"https://learn.microsoft.com/azure/virtual-desktop/required-fqdn-endpoint#end-user-devices\"\r\n];\r\nlet Summary = Results\r\n| mv-expand Result = pack_array(\r\n    bag_pack(\"CheckId\", \"Turn\", \"Verdict\", Turn),\r\n    bag_pack(\"CheckId\", \"VpnProxy\", \"Verdict\", VpnProxy),\r\n    bag_pack(\"CheckId\", \"Tls\", \"Verdict\", Tls),\r\n    bag_pack(\"CheckId\", \"Endpoints\", \"Verdict\", Endpoints))\r\n| extend CheckId = tostring(Result.CheckId), Verdict = tostring(Result.Verdict)\r\n| where Verdict != \"Not evaluated\"\r\n| summarize Evaluated = count(), Failed = countif(Verdict == \"Fail\"), Warned = countif(Verdict == \"Warn\"), Users = dcountif(UserName, Verdict in (\"Fail\", \"Warn\")) by CheckId;\r\nCatalog\r\n| join kind=leftouter Summary on CheckId\r\n| extend Evaluated = coalesce(Evaluated, 0), Failed = coalesce(Failed, 0), Warned = coalesce(Warned, 0), Users = coalesce(Users, 0)\r\n| extend Connections = Failed + Warned, Verdict = case(Failed > 0, \"Fail\", Warned > 0, \"Warn\", Evaluated > 0, \"Pass\", \"Not evaluated\")\r\n| extend AffectedPercent = iff(Evaluated > 0, round(100.0 * Connections / Evaluated, 1), real(null))\r\n| order by Order asc\r\n| project View = \"Check\", Key = CheckId, Label = Check, Check, Verdict, Connections, AffectedPercent, Users, Effect, Guidance, Link",
+              "size": 3,
               "title": "Results by check",
               "timeContextFromParameter": "TimeRange",
               "exportedParameters": [
@@ -230,6 +230,13 @@
                     "formatter": 5
                   },
                   {
+                    "columnMatch": "Check",
+                    "formatter": 0,
+                    "formatOptions": {
+                      "customColumnWidthSetting": "30ch"
+                    }
+                  },
+                  {
                     "columnMatch": "Verdict",
                     "formatter": 18,
                     "formatOptions": {
@@ -259,7 +266,8 @@
                           "representation": "unknown",
                           "text": "Not evaluated"
                         }
-                      ]
+                      ],
+                      "customColumnWidthSetting": "17ch"
                     }
                   },
                   {
@@ -267,12 +275,16 @@
                     "formatter": 4,
                     "formatOptions": {
                       "min": 0,
-                      "palette": "redBright"
+                      "palette": "redBright",
+                      "customColumnWidthSetting": "23ch"
                     }
                   },
                   {
                     "columnMatch": "AffectedPercent",
                     "formatter": 0,
+                    "formatOptions": {
+                      "customColumnWidthSetting": "15ch"
+                    },
                     "numberFormat": {
                       "unit": 1,
                       "options": {
@@ -286,7 +298,15 @@
                     "formatter": 4,
                     "formatOptions": {
                       "min": 0,
-                      "palette": "turquoise"
+                      "palette": "turquoise",
+                      "customColumnWidthSetting": "18ch"
+                    }
+                  },
+                  {
+                    "columnMatch": "Effect",
+                    "formatter": 0,
+                    "formatOptions": {
+                      "customColumnWidthSetting": "33ch"
                     }
                   },
                   {
@@ -294,7 +314,8 @@
                     "formatter": 1,
                     "formatOptions": {
                       "linkColumn": "Link",
-                      "linkTarget": "Url"
+                      "linkTarget": "Url",
+                      "customColumnWidthSetting": "30ch"
                     }
                   },
                   {
@@ -313,7 +334,7 @@
                   },
                   {
                     "columnId": "AffectedPercent",
-                    "label": "% of evaluated"
+                    "label": "% affected"
                   },
                   {
                     "columnId": "Users",
@@ -419,7 +440,8 @@
                     "formatter": 4,
                     "formatOptions": {
                       "min": 0,
-                      "palette": "redBright"
+                      "palette": "redBright",
+                      "customColumnWidthSetting": "23ch"
                     }
                   },
                   {
@@ -435,7 +457,8 @@
                     "formatter": 4,
                     "formatOptions": {
                       "min": 0,
-                      "palette": "magenta"
+                      "palette": "magenta",
+                      "customColumnWidthSetting": "17ch"
                     }
                   },
                   {
