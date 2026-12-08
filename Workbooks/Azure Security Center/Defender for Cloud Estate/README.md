@@ -7,8 +7,7 @@ All accessible subscriptions in the current directory are selected by default. U
 | Workspace | Task tabs |
 |---|---|
 | **Executive briefing** (default) | Company briefing, Action priorities, Evidence & assurance |
-| **Secure Score** | Subscriptions, Controls & improvement, History & movement |
-| **Posture & investigations** | Security posture, Alerts, Attack paths, Findings, Remediation |
+| **Posture & investigations** | Security posture, Secure Score (Subscriptions, Controls & improvement, History & movement), Alerts, Attack paths, Findings, Remediation |
 | **Response performance** | Defender alert backlog, optional Sentinel incident closure metrics |
 | **Zero Trust evidence** | Principles & decisions, Pillar crosswalk & gaps |
 | **Assurance & inventory** | Connected estate, DevOps evidence, Regulatory compliance, Provider plans, CSPM settings, Cost planning reference |
@@ -28,9 +27,9 @@ The CISO can use the briefing to identify decisions and evidence gaps; a SOC ana
 
 The core report is a current Resource Graph snapshot, not an independent security audit, complete company inventory, business-impact assessment, or historical trend. Retrieval time is not source freshness. Counts overlap and must not be added as unique incidents, resources, or controls. Missing score/recommendation/compliance records require scope, access, and reporting checks. Validate ownership, exceptions, business criticality, and due dates in your authoritative systems; the workbook creates no assignments.
 
-## Secure Score deep dive
+## Secure Score
 
-The dedicated **Secure Score** workspace reports **classic Azure-portal `ascScore` for Azure subscriptions**, not the newer risk-based **Cloud Secure Score** in the Microsoft Defender portal. Their models and values are not interchangeable. Exact subscription score/control resource IDs exclude connector and grace-excluded scores; the original reported-scope table remains under Posture & investigations.
+The **Secure Score** tab under **Posture & investigations** reports **classic Azure-portal `ascScore` for Azure subscriptions**, not the newer risk-based **Cloud Secure Score** in the Microsoft Defender portal. Their models and values are not interchangeable. Exact subscription score/control resource IDs exclude connector and grace-excluded scores; the original reported-scope table remains under Security posture.
 
 **Subscriptions** retains selected subscriptions with no score. The table shows reported percentage (ratio multiplied by 100), current/maximum points, weight and reporting state. Missing/invalid values and a zero applicable maximum remain distinct from a valid 0% score. The optional aggregate is explicitly an **observed weighted percentage**: sum of usable reported percentages times their positive reported weights, divided by those usable weights. Its subscription count and weight denominator are displayed; it is not an unqualified company score or risk assessment. Subscription search filters the 1,000-row table and lowest-30 comparison, not the uncapped coverage summary. The match count is calculated before display limits. Retrieval time is not assessment time.
 

@@ -52,7 +52,7 @@ describe('Defender for Cloud Estate', () => {
 
     it('prioritizes SOC and assurance workspaces and loads reference panes on demand', () => {
         assert.deepEqual(find('estate_workspaces').content.links.map(link => link.subTarget),
-            ['executive', 'score', 'soc', 'response', 'zerotrust', 'governance']);
+            ['executive', 'soc', 'response', 'zerotrust', 'governance']);
         assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
             { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: 'cost' });
         assert.equal(find('wkbk_main_param').content.parameters.find(p => p.name === 'EstateAppendix').value, 'Off');
@@ -60,15 +60,18 @@ describe('Defender for Cloud Estate', () => {
             ['connectors', 'devops', 'compliance', 'plans', 'settings', 'cost']);
         const links = find('estate_sections').content.links;
         assert.deepEqual(links.map(link => link.subTarget),
-            ['posture', 'alerts', 'attackpath', 'findings', 'assessment']);
+            ['posture', 'score', 'alerts', 'attackpath', 'findings', 'assessment']);
         for (const [name, tab] of [
             ['estate_posture', 'posture'], ['estate_alerts', 'alerts'],
             ['estate_attack_paths', 'attackpath'], ['estate_remediation', 'assessment'],
-            ['estate_findings', 'findings']
+            ['estate_findings', 'findings'], ['estate_score_workspace', 'score']
         ]) {
-            assert.deepEqual(find(name).conditionalVisibility,
+            const item = find(name);
+            assert.deepEqual(item.conditionalVisibility,
                 { parameterName: 'EstateSection', comparison: 'isEqualTo', value: tab });
         }
+        assert.include(entries.find(({ item }) => item.name === 'estate_score_workspace')
+            .ancestors.map(item => item.name), 'estate_soc_workspace');
         for (const name of ['estate_coverage', 'estate_compliance', 'estate_cspm_diagnostics',
             'estate_devops_evidence', 'estate_cost_workspace']) {
             assert.equal(find(name).content.loadType, 'explicit', name);
@@ -143,7 +146,7 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_company_views').content.links.map(link => link.subTarget),
             ['briefing', 'priorities', 'assurance']);
         assert.deepEqual(find('estate_company_destinations').content.links.map(link => link.subTarget),
-            ['score', 'soc', 'response', 'zerotrust', 'governance']);
+            ['soc', 'response', 'zerotrust', 'governance']);
         const executive = entries.filter(({ ancestors }) => ancestors.some(a => a.name === 'estate_executive_workspace'));
         for (const { item } of executive.filter(({ item }) => item.type === 3)) {
             assert.deepEqual(item.content.crossComponentResources, ['{subscriptions}'], item.name);
@@ -162,7 +165,8 @@ describe('Defender for Cloud Estate', () => {
 
     it('separates classic subscription score reporting from missing values and other models', () => {
         assert.deepEqual(find('estate_score_workspace').conditionalVisibility,
-            { parameterName: 'EstateWorkspace', comparison: 'isEqualTo', value: 'score' });
+            { parameterName: 'EstateSection', comparison: 'isEqualTo', value: 'score' });
+        assert.notInclude(find('estate_workspaces').content.links.map(link => link.subTarget), 'score');
         assert.deepEqual(find('estate_score_views').content.links.map(link => link.subTarget),
             ['subscriptions', 'controls', 'history']);
         assert.include(find('estate_score_header').content.json, 'not the newer risk-based');
