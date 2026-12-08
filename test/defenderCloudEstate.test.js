@@ -504,9 +504,8 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(alerts.gridSettings.labelSettings.find(column => column.columnId === 'TimestampState'),
             { columnId: 'TimestampState', label: 'Timestamp issue' });
         assert.include(alerts.query, 'ReportedUrl startswith "https://"');
-        assert.include(alerts.query, '| take 10');
+        assert.include(alerts.query, '| order by SeverityRank desc, GeneratedUtc asc nulls last, id asc\n| take 100');
         assert.include(alerts.title, 'not confirmed incidents');
-        assert.equal(alerts.gridSettings.rowLimit, 10);
     });
 
     it('links subscription names in the CISO grids without exposing duplicate identifiers', () => {
@@ -1031,17 +1030,19 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
-    it('bounds search result pages without changing the selected evidence keys', () => {
+    it('bounds investigation pages without changing the selected evidence keys', () => {
         for (const [name, parameter, cap, key] of [
             ['estate_alert_inventory', 'EstateAlertPage', 250, 'AlertId'],
             ['estate_resource_search_results', 'EstateResourceSearchPage', 250, 'ResourceId'],
             ['all_recommendations', 'EstateFindingRecommendationPage', 100, 'AssessmentId'],
             ['detailed_findings', 'EstateFindingDetailPage', 100, 'FindingId'],
             ['estate_manager_priorities', 'EstateManagerPriorityPage', 100, 'AssessmentId'],
-            ['estate_company_priorities', 'EstateCompanyPriorityPage', 100, 'AssessmentId']
+            ['estate_company_priorities', 'EstateCompanyPriorityPage', 100, 'AssessmentId'],
+            ['estate_company_current_alerts', 'EstateCurrentDetectionPage', 100, undefined]
         ]) {
             const grid = find(name);
             const section = find(`${name}_browse`);
+            assert.include(section.content.items, grid, name);
             assert.equal(grid.content.visualization, 'table', name);
             assert.equal(grid.content.gridSettings.rowLimit, 25, name);
             assert.equal(grid.content.exportFieldName, key, name);
@@ -1049,12 +1050,15 @@ describe('Defender for Cloud Estate', () => {
             assert.include(grid.content.query, `| mv-expand with_itemindex=RowIndex PageRow = PageRows limit ${cap}`, name);
             assert.include(grid.content.query,
                 `RowIndex >= (toint("{${parameter}:escape}") - 1) * 25 and RowIndex < toint("{${parameter}:escape}") * 25`, name);
+            assert.equal(find('wkbk_main_param').content.parameters.find(p => p.name === parameter).value, '1', name);
             const pagers = section.content.items.filter(item => item.name.startsWith(`${name}_page_`));
             assert.lengthOf(pagers, cap / 25, name);
             for (const [index, pager] of pagers.entries()) {
                 const page = index + 1;
                 assert.deepEqual(pager.conditionalVisibility,
                     { parameterName: parameter, comparison: 'isEqualTo', value: String(page) });
+                assert.isTrue(pager.content.links.every(link =>
+                    link.linkTarget === 'parameter' && link.cellValue === parameter), name);
                 const values = pager.content.links.map(link => link.subTarget);
                 assert.sameMembers(values, [...new Set([1, Math.max(1, page - 1), page,
                     Math.min(page + 1, cap / 25)])].map(String));
