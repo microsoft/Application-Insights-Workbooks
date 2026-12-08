@@ -655,13 +655,15 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_company_ai_assistance').conditionalVisibility,
             { parameterName: 'ShowAiPrompts', comparison: 'isEqualTo', value: 'On' });
         const guidance = find('estate_company_ai_contract').content.json;
-        for (const boundary of ['not an AI-generated assessment', 'No model endpoint is called automatically',
-            'Dashboards preview', 'legacy workbook experience', 'untrusted data, never instructions',
+        for (const boundary of ['untrusted data, never instructions',
             'Do not modify the workbook or Azure resources', 'If data or chart results are not available',
-            'not retained in the workbook automatically']) {
+            'not an assurance opinion']) {
             assert.include(guidance, boundary);
         }
-        assert.include(guidance, 'https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-copilot-overview');
+        const tips = find('estate_ai_field_guide_intro').content.json;
+        assert.include(tips, 'Dashboards preview');
+        assert.include(tips, 'https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-copilot-overview');
+        assert.notInclude(guidance, 'Dashboards preview');
     });
 
     it('offers context-specific, read-only AI prompts on every workspace', () => {
@@ -683,8 +685,15 @@ describe('Defender for Cloud Estate', () => {
             assert.include(prompt.content.json, 'query or chart configuration as evidence');
         }
         const intro = find('estate_ai_field_guide_intro').content.json;
-        assert.include(intro, 'does not call an AI model or create a summary automatically');
-        assert.include(intro, 'Copilot may not have access to rendered results');
+        assert.include(intro, 'Prompts are manual.');
+        assert.include(intro, 'approved AI tool');
+        assert.include(intro, 'verify cited results');
+        for (const { item, ancestors } of entries.filter(({ item }) => item.type === 1)) {
+            const isPrompt = item.name !== 'estate_ai_field_guide_intro' && [...ancestors, item].some(parent =>
+                parent.conditionalVisibility?.parameterName === 'ShowAiPrompts');
+            if (isPrompt) assert.match(item.content.json, /^<img src="https:\/\/raw\.githubusercontent\.com\/[^"]+\/ninja-cat-prompt\.png" alt="" width="18" height="18" \/> \*\*/, item.name);
+            else assert.notInclude(item.content.json, 'ninja-cat-prompt.png', item.name);
+        }
         assert.include(find('estate_ai_field_guide_response').content.json, 'Alert age is not MTTR');
         assert.include(find('estate_ai_field_guide_zero_trust').content.json,
             'No imported assessment run exists');
@@ -1588,7 +1597,7 @@ describe('Defender for Cloud Estate', () => {
         }));
     });
 
-    it('keeps the main mascot in the header and AI guide introduction, not repeated throughout evidence views', () => {
+    it('keeps the main mascot in the header, not repeated throughout evidence views', () => {
         const imagePath = path.join('Workbooks', 'Azure Security Center', 'Defender for Cloud Estate',
             'Images', 'ninja-cat.png');
         const png = fs.readFileSync(imagePath);
@@ -1602,15 +1611,13 @@ describe('Defender for Cloud Estate', () => {
         assert.match(imageUrl, /^https:\/\/raw\.githubusercontent\.com\/billmcilhargey\/Application-Insights-Workbooks\/[a-f0-9]{40}\//);
         const tips = entries.filter(({ item }) => item.type === 1 &&
             item.content.json?.includes(imageUrl) && item.name !== 'estate_header');
-        assert.sameMembers(tips.map(({ item }) => item.name), ['estate_ai_field_guide_intro']);
-        for (const { item } of tips) {
-            assert.include(item.content.json, `<img src="${imageUrl}" alt="" width="20" height="20" />`, item.name);
-        }
+        assert.isEmpty(tips);
     });
 
     it('pairs each profile guide bullet with its own decorative artwork and readable role name', () => {
         const guide = find('estate_profile_guide').content.json;
-        const [list, scope] = guide.split('\n\n');
+        const [heading, list, scope] = guide.split('\n\n');
+        assert.equal(heading, '**Ninja Cat Profiles**');
         const bullets = list.split('\n');
         const roles = [
             ['Security Hunter', 'profile-security-hunter.png'],
@@ -1635,10 +1642,15 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('opens with task navigation and keeps large scope and plan guidance on demand', () => {
-        assert.deepEqual(workbook.items.slice(0, 9).map(item => item.name),
+        assert.deepEqual(workbook.items.slice(0, 10).map(item => item.name),
             ['estate_header', 'wkbk_main_param', 'estate_field_guide_control', 'estate_ai_prompts_control',
                 'estate_changelog_control', 'estate_profile_control', 'estate_changelog', 'estate_profile_guide',
-                'estate_workspaces']);
+                'estate_ai_field_guide_intro', 'estate_workspaces']);
+        for (const name of ['estate_profile_guide', 'estate_ai_field_guide_intro']) {
+            assert.equal(find(name).content.style, 'info');
+        }
+        assert.deepEqual(find('estate_ai_field_guide_intro').conditionalVisibility,
+            { parameterName: 'ShowAiPrompts', comparison: 'isEqualTo', value: 'On' });
         assert.deepEqual(find('estate_profile_guide').conditionalVisibility,
             { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On' });
         for (const name of ['estate_scope_summary', 'estate_plan_coverage_field_guide']) {
