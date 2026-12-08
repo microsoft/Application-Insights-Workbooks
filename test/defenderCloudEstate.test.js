@@ -349,6 +349,7 @@ describe('Defender for Cloud Estate', () => {
         for (const field of ['WithScore', 'WithRecommendations', 'WithStandards']) {
             assert.include(coverage.query, `SelectedSubscriptions - ${field}`);
         }
+        assert.isFalse(entries.some(({ item }) => item.name === 'estate_company_reporting'));
         assert.deepEqual(coverage.chartSettings.yAxis, ['Reporting', 'NoRecords']);
         assert.equal(find('estate_company_alert_age').content.query,
             find('estate_response_alert_age_chart').content.query);
@@ -674,10 +675,10 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('distinguishes reporting gaps and reported subscription scores in the briefing', () => {
-        const coverage = find('estate_company_reporting').content.query;
+        const coverage = find('estate_company_coverage_chart').content.query;
         assert.include(coverage, 'join kind=leftouter');
-        assert.include(coverage, 'WithoutRecommendations = Subscriptions - WithRecommendations');
-        assert.include(coverage, 'WithoutStandards = Subscriptions - WithStandards');
+        assert.include(coverage, 'SelectedSubscriptions - WithRecommendations');
+        assert.include(coverage, 'SelectedSubscriptions - WithStandards');
         assert.include(coverage, '/providers/microsoft.security/securescores/ascscore');
         assert.notMatch(coverage, /\bavg\(/i);
         const comparison = find('estate_company_subscriptions').content;
