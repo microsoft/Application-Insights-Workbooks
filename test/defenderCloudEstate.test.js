@@ -450,6 +450,23 @@ describe('Defender for Cloud Estate', () => {
         })));
     });
 
+    it('shows an Executive Action priorities field guide independently of AI prompts', () => {
+        const guide = entries.find(({ item }) => item.name === 'estate_company_actions_guide');
+        const actions = entries.find(({ item }) => item.name === 'estate_company_actions');
+        const heading = entries.find(({ item }) => item.name === 'estate_company_actions_heading');
+        const context = { EstateProfile: 'executive', EstateLeadershipView: 'priorities', ShowAiPrompts: 'Off' };
+        assert.isTrue(eligible(guide, resolve({ ...context, ShowAdditionalInformation: 'On' })));
+        const noTips = resolve({ ...context, ShowAdditionalInformation: 'Off' });
+        assert.isFalse(eligible(guide, noTips));
+        assert.isTrue(eligible(actions, noTips));
+        assert.isTrue(eligible(heading, noTips));
+        assert.include(guide.item.content.json, '100-row queue limit');
+        assert.include(guide.item.content.json, 'Clear focus');
+        assert.isFalse(eligible(guide, resolve({
+            ...context, EstateLeadershipView: 'briefing', ShowAdditionalInformation: 'On'
+        })));
+    });
+
     it('keeps executive incident and MTTR evidence opt-in with independent workspace validation', () => {
         const source = find('estate_company_incident_source').content.parameters;
         assert.deepEqual(source[0].crossComponentResources, ['{subscriptions}']);
