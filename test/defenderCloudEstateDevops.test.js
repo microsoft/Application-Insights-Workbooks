@@ -72,6 +72,54 @@ describe('Defender for Cloud Estate DevOps source integration', () => {
         assert.include(query('estate_zt_devops_source_workstreams'), '{EstateZtDevopsSearch:escape}');
     });
 
+    it('matches the requested risk and Advanced Security summaries to source fields and scope', () => {
+        const postureKeys = keys(query('estate_devops_source_posture_states'));
+        const advancedKey = query('estate_devops_source_advanced_counts').match(/name =~ "([^"]+)"/i)[1];
+        const variants = [
+            ['estate_company_devops_source_high_risk', 'estate_company_devops_source_ghas_coverage', null],
+            ['estate_zt_devops_source_high_risk', 'estate_zt_devops_source_ghas_coverage', 'EstateZtDevopsSearch'],
+            ['estate_devops_source_high_risk', 'estate_devops_source_ghas_coverage', 'EstateAssuranceDevopsSearch']
+        ];
+        for (const [riskName, coverageName, searchParameter] of variants) {
+            const risk = find(riskName).content;
+            assert.sameMembers(keys(risk.query), postureKeys);
+            assert.include(risk.query, 'properties.risk.level');
+            assert.include(risk.query, 'ReportedStatus =~ "Unhealthy" and RiskLevel =~ "High"');
+            assert.include(risk.query, '| summarize AssessmentRecords = count() by ScopeId');
+            assert.include(risk.query, 'HighRiskRecommendationRecords = coalesce(sum(AssessmentRecords), 0)');
+            assert.include(risk.query, 'HighRiskResourcesWithReportedScope = countif(isnotempty(ScopeId))');
+            assert.notInclude(risk.query, 'dcountif(');
+            assert.equal(risk.visualization, 'table');
+            assert.deepEqual(risk.crossComponentResources, ['{subscriptions}']);
+
+            const coverage = find(coverageName).content;
+            assert.include(coverage.query, `name =~ "${advancedKey}"`);
+            assert.include(coverage.query, '| where isnotempty(ScopeId)');
+            assert.include(coverage.query, '| summarize HealthyStatusRows = countif(ReportedStatus =~ "Healthy")');
+            assert.include(coverage.query, '| summarize AssessedResources = count()');
+            assert.include(coverage.query, 'HealthyResources = countif(HealthyStatusRows > 0 and UnhealthyStatusRows == 0 and OtherStatusRows == 0)');
+            assert.include(coverage.query, 'UnhealthyResources = countif(UnhealthyStatusRows > 0 and HealthyStatusRows == 0 and OtherStatusRows == 0)');
+            assert.include(coverage.query, 'OtherOrConflictingStatusResources');
+            assert.include(coverage.query, 'HealthyOfAssessed = strcat');
+            assert.include(coverage.query, '| project Source, HealthyOfAssessed, HealthyResources, UnhealthyResources, OtherOrConflictingStatusResources, AssessedResources');
+            assert.notInclude(coverage.query, 'OtherOrUnreportedStatusResources');
+            assert.deepEqual(coverage.gridSettings.labelSettings.find(label =>
+                label.columnId === 'OtherOrConflictingStatusResources'), {
+                columnId: 'OtherOrConflictingStatusResources',
+                label: 'Other, conflicting or unreported status'
+            });
+            assert.deepEqual(coverage.crossComponentResources, ['{subscriptions}']);
+            assert.equal(coverage.visualization, 'table');
+            if (searchParameter) {
+                assert.include(risk.query, `{${searchParameter}:escape}`);
+                assert.include(coverage.query, `{${searchParameter}:escape}`);
+            } else {
+                assert.notMatch(risk.query, /Estate(?:Zt)?DevopsSearch/);
+                assert.notMatch(coverage.query, /Estate(?:Zt)?DevopsSearch/);
+            }
+        }
+    });
+
     it('scopes every source panel and uses the selected parent search in technical views', () => {
         const panels = entries.filter(({ item }) => item.type === 3 &&
             /^(estate_devops_source_|estate_zt_devops_source_|estate_company_devops_source_)/.test(item.name));

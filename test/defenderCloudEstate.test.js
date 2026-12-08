@@ -189,6 +189,10 @@ describe('Defender for Cloud Estate', () => {
             EstateProfile: 'manager', EstateManagerWorkspace: 'zerotrust', EstateZeroTrustView: 'devops',
             EstateWorkspace: 'governance', EstateCoverageView: 'devops', EstateDevopsSourceView: 'code'
         });
+        const hunterPostureValues = resolve({
+            EstateProfile: 'hunter', EstateWorkspace: 'governance', EstateCoverageView: 'devops',
+            EstateDevopsSourceView: 'posture'
+        });
         const executiveValues = resolve({
             EstateProfile: 'executive', EstateLeadershipView: 'assurance',
             EstateWorkspace: 'governance', EstateCoverageView: 'devops', EstateDevopsSourceView: 'code'
@@ -199,6 +203,18 @@ describe('Defender for Cloud Estate', () => {
         assert.isFalse(eligible(entry('estate_devops_source_review'), executiveValues));
         assert.isTrue(eligible(entry('estate_zt_devops_source_summary'), managerValues));
         assert.isTrue(eligible(entry('estate_company_devops_source_summary'), executiveValues));
+        for (const name of ['estate_company_devops_source_high_risk', 'estate_company_devops_source_ghas_coverage']) {
+            assert.isTrue(eligible(entry(name), executiveValues), name);
+        }
+        for (const name of ['estate_zt_devops_source_high_risk', 'estate_zt_devops_source_ghas_coverage']) {
+            assert.isTrue(eligible(entry(name), managerValues), name);
+        }
+        for (const name of ['estate_devops_source_high_risk', 'estate_devops_source_ghas_coverage']) {
+            assert.isTrue(eligible(entry(name), hunterPostureValues), name);
+            assert.isFalse(eligible(entry(name), hunterValues), name);
+            assert.isFalse(eligible(entry(name), managerValues), name);
+            assert.isFalse(eligible(entry(name), executiveValues), name);
+        }
         assert.isTrue(eligible(entry('estate_zt_devops_source_summary'), resolve({
             EstateProfile: 'hunter', EstateWorkspace: 'zerotrust', EstateZeroTrustView: 'devops'
         })));
