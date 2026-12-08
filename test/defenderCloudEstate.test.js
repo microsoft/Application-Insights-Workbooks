@@ -436,6 +436,29 @@ describe('Defender for Cloud Estate', () => {
         assert.equal(alerts.gridSettings.rowLimit, 10);
     });
 
+    it('links subscription names in the CISO grids without exposing duplicate identifiers', () => {
+        const alerts = find('estate_company_current_alerts').content;
+        assert.deepEqual(alerts.gridSettings.labelSettings.find(column => column.columnId === 'subscriptionId'),
+            { columnId: 'subscriptionId', label: 'Subscription' });
+        const alertColumns = new Map(alerts.gridSettings.formatters.map(column => [column.columnMatch, column]));
+        assert.deepEqual(alertColumns.get('subscriptionId'),
+            { columnMatch: 'subscriptionId', formatter: 15, formatOptions: { linkTarget: 'Resource' } });
+        assert.equal(alertColumns.get('AlertUrl').formatOptions.linkTarget, 'Url');
+
+        const comparison = find('estate_company_subscriptions').content;
+        const columns = new Map(comparison.gridSettings.formatters.map(column => [column.columnMatch, column]));
+        assert.deepEqual(columns.get('Subscription'), {
+            columnMatch: 'Subscription', formatter: 1,
+            formatOptions: { linkTarget: 'Resource', linkColumn: 'SubscriptionResourceId' }
+        });
+        assert.equal(columns.get('subscriptionId').formatter, 5);
+        assert.equal(columns.get('SubscriptionResourceId').formatter, 5);
+        assert.include(comparison.query, 'SubscriptionResourceId = id');
+        assert.include(comparison.query, 'subscriptionId contains "{EstateCompanySearch:escape}"');
+        assert.equal(comparison.exportFieldName, 'subscriptionId');
+        assert.equal(comparison.exportParameterName, 'EstateReviewSubscription');
+    });
+
     it('shows the CISO field guide only on the overview without hiding the scope or evidence when off', () => {
         const [guide, heading, signals] = ['estate_company_briefing_guide', 'estate_company_briefing_heading',
             'estate_company_signals'].map(name => entries.find(({ item }) => item.name === name));
