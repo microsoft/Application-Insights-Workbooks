@@ -753,6 +753,22 @@ describe('Defender for Cloud Estate', () => {
         assert.include(find('estate_company_assurance_limits').content.json, 'not a trend');
     });
 
+    it('shows subscription names in both recommendation queues without dropping unmatched records', () => {
+        for (const name of ['estate_company_priorities', 'estate_manager_priorities']) {
+            const queue = find(name).content;
+            assert.deepEqual(queue.crossComponentResources, ['{subscriptions}']);
+            assert.match(queue.query, /\| take 100\n\| extend SubscriptionKey = tolower\(subscriptionId\)\n\| join kind=leftouter/);
+            assert.include(queue.query, '| where type =~ "microsoft.resources/subscriptions"');
+            assert.include(queue.query, '| project SubscriptionKey = tolower(subscriptionId), SubscriptionName = name');
+            assert.include(queue.query, 'iff(isempty(SubscriptionName), strcat("Name unavailable (", subscriptionId, ")"), SubscriptionName)');
+            assert.match(queue.query, /\| order by PriorityRank desc, Recommendation asc, AssessmentId asc\n\| project Recommendation, Risk, Severity, Subscription, ResourceId, AssessmentId, StatusDescription$/);
+            assert.deepEqual(queue.gridSettings.labelSettings.find(label => label.columnId === 'Subscription'),
+                { columnId: 'Subscription', label: 'Subscription name' });
+            assert.notInclude(queue.gridSettings.labelSettings.map(label => label.columnId), 'subscriptionId');
+            assert.equal(queue.gridSettings.formatters[0].formatOptions.linkTarget, 'Resource');
+        }
+    });
+
     it('compares accessible and selected scope in Diagnostics without a redundant show/hide toggle', () => {
         const selected = find('estate_scope_selected_count').content.parameters[0];
         assert.deepEqual(selected.crossComponentResources, ['{subscriptions}']);
