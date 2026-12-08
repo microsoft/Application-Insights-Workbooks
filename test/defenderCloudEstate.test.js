@@ -1441,6 +1441,20 @@ describe('Defender for Cloud Estate', () => {
     it('keeps optional tips separate from AI prompts without hiding evidence or essential contracts', () => {
         const guideGates = ({ item, ancestors }) => [...ancestors, item].filter(parent =>
             parent.conditionalVisibility?.parameterName === 'ShowAdditionalInformation');
+        const badgeFile = 'ninja-cat-field-tip.png';
+        const badgeUrl = 'https://raw.githubusercontent.com/billmcilhargey/Application-Insights-Workbooks/';
+        const badge = new RegExp(`^(?:#{1,6} )?<img src="${badgeUrl.replaceAll('.', '\\.')}[a-f0-9]{40}/` +
+            'Workbooks/Azure%20Security%20Center/Defender%20for%20Cloud%20Estate/Images/' +
+            'ninja-cat-field-tip\\.png" alt="" width="18" height="18" /> ');
+        const png = fs.readFileSync(path.join('Workbooks', 'Azure Security Center', 'Defender for Cloud Estate',
+            'Images', badgeFile));
+        assert.equal(png.subarray(1, 4).toString(), 'PNG');
+        for (const entry of entries.filter(({ item }) => item.type === 1)) {
+            const { name, content } = entry.item;
+            const isTip = name !== 'estate_profile_guide' && guideGates(entry).length > 0;
+            if (isTip) assert.match(content.json, badge, name);
+            else assert.notInclude(content.json, badgeFile, name);
+        }
         const optionalNames = [
             'estate_company_handoff', 'estate_company_comparison_guide',
             'estate_score_subscriptions_guide', 'estate_score_control_guide', 'estate_score_mapping_guide',
