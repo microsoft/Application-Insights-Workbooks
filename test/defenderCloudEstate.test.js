@@ -436,6 +436,20 @@ describe('Defender for Cloud Estate', () => {
         assert.equal(alerts.gridSettings.rowLimit, 10);
     });
 
+    it('shows the CISO field guide only on the overview without hiding the scope or evidence when off', () => {
+        const [guide, heading, signals] = ['estate_company_briefing_guide', 'estate_company_briefing_heading',
+            'estate_company_signals'].map(name => entries.find(({ item }) => item.name === name));
+        const context = { EstateProfile: 'executive', EstateLeadershipView: 'briefing', ShowAiPrompts: 'Off' };
+        assert.isTrue(eligible(guide, resolve({ ...context, ShowAdditionalInformation: 'On' })));
+        const withoutGuide = resolve({ ...context, ShowAdditionalInformation: 'Off' });
+        assert.isFalse(eligible(guide, withoutGuide));
+        assert.isTrue(eligible(heading, withoutGuide));
+        assert.isTrue(eligible(signals, withoutGuide));
+        assert.isFalse(eligible(guide, resolve({
+            ...context, EstateLeadershipView: 'priorities', ShowAdditionalInformation: 'On'
+        })));
+    });
+
     it('keeps executive incident and MTTR evidence opt-in with independent workspace validation', () => {
         const source = find('estate_company_incident_source').content.parameters;
         assert.deepEqual(source[0].crossComponentResources, ['{subscriptions}']);
