@@ -1119,6 +1119,10 @@ describe('Defender for Cloud Estate', () => {
             'Local searches and selections apply only to their own task');
         assert.include(find('estate_scope_diagnostics_guide_contract').content.json,
             'whole-subscription Azure Lighthouse delegation');
+        const prompt = find('estate_ai_prompt_scope_review').content.json;
+        assert.include(prompt, 'current portal scope');
+        assert.include(prompt, 'Azure Lighthouse delegation');
+        assert.notInclude(prompt, 'Other directories and inaccessible subscriptions are excluded');
     });
 
     it('limits provider coverage details to the selected supported workload', () => {
