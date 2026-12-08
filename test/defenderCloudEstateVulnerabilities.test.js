@@ -39,7 +39,8 @@ describe('Defender for Cloud Estate vulnerability source integration', () => {
             ['EstateFindingsView', 'all'],
             ['EstateFindingsView', 'vulnerabilities'],
             ['EstateFindingsView', 'ciem'],
-            ['EstateFindingsView', 'api']
+            ['EstateFindingsView', 'api'],
+            ['EstateFindingsView', 'ransomware']
         ]);
         assert.deepEqual(find('findings_standard_view').conditionalVisibility, {
             parameterName: 'EstateFindingsView', comparison: 'isEqualTo', value: 'all'
