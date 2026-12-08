@@ -88,6 +88,11 @@ describe('Defender for Cloud Estate native Zero Trust checks', () => {
             assert.include(configuration, `{${p}:escape}`);
             assert.include(count, `{${p}:escape}`);
         }
+        for (const filtered of [count, configuration]) {
+            assert.include(filtered, 'or CheckId contains "{EstateZtSearch:escape}"');
+        }
+        assert.isBelow(configuration.indexOf('or CheckId contains "{EstateZtSearch:escape}"'),
+            configuration.indexOf('| take 250'));
         assert.equal(find('estate_zt_check_results').content.exportFieldName, 'ResourceId');
         assert.equal(find('estate_zt_check_results').content.exportParameterName, 'EstateZtResourceId');
         assert.include(query('estate_zt_chart'), 'kind in~ ("OpenAI", "AIServices")');
@@ -130,6 +135,10 @@ describe('Defender for Cloud Estate native Zero Trust checks', () => {
     });
 
     it('revalidates resource IDs into fresh server-derived values before any explicit ARM request', () => {
+        const selectedResource = workbook.items.find(i => i.name === 'wkbk_main_param')
+            .content.parameters.find(p => p.name === 'EstateZtResourceId');
+        assert.isTrue(selectedResource.isGlobal, 'the selected check must reach the sibling Diagnostics tab');
+        assert.equal(selectedResource.value, '');
         for (const [validation, selected, validated, gate] of [
             ['estate_zt_sentinel_validate', 'EstateZtSentinelWorkspace', 'EstateZtValidatedWorkspace', 'estate_zt_sentinel_allowed'],
             ['estate_zt_diagnostics_validate', 'EstateZtResourceId', 'EstateZtValidatedResource', 'estate_zt_diagnostics_allowed']
@@ -178,6 +187,9 @@ describe('Defender for Cloud Estate native Zero Trust checks', () => {
         }
         assert.include(query('estate_zt_sentinel_dcrs'), 'Destination.workspaceResourceId');
         assert.include(query('estate_zt_sentinel_dcrs'), 'properties.dataFlows');
+        const settings = JSON.parse(query('estate_zt_sentinel_settings'));
+        assert.equal(settings.urlParams.find(p => p.key === 'api-version').value, '2025-07-01-preview');
+        assert.include(settings.path, '/providers/Microsoft.SecurityInsights/settings');
     });
 
     it('keeps DevOps evidence traceable without treating onboarding, annotations or no findings as secure code', () => {

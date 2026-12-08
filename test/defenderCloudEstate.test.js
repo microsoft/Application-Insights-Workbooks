@@ -586,7 +586,13 @@ describe('Defender for Cloud Estate', () => {
         const counts = find('estate_company_priority_counts').content.query;
         assert.notInclude(counts, '| take 100');
         assert.include(counts, 'MatchingRecords = count()');
-        assert.equal(find('estate_company_clear_focus').content.links[0].subTarget, 'All');
+        const clearFocus = find('estate_company_clear_focus').content;
+        const clearAlert = find('estate_clear_alert').content;
+        assert.equal(clearFocus.links[0].cellValue, 'EstateReviewSubscription');
+        assert.equal(clearFocus.links[0].linkTarget, 'parameter');
+        assert.equal(clearFocus.links[0].subTarget, 'All');
+        assert.equal(clearFocus.style, clearAlert.style);
+        assert.equal(clearFocus.links[0].style, clearAlert.links[0].style);
         const outsideExecutive = entries.filter(({ ancestors }) =>
             !ancestors.some(a => a.name === 'estate_executive_workspace'));
         assert.isFalse(outsideExecutive.some(({ item }) =>
