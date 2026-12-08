@@ -31,7 +31,7 @@ describe('Defender for Cloud Estate Active Alerts', () => {
         const alertTask = find('estate_alerts').content.items;
         const taskNames = alertTask.map(item => item.name);
         for (const name of names) assert.include(taskNames, name);
-        assert.isBelow(taskNames.indexOf('estate_alert_resource_groups'), taskNames.indexOf('estate_alert_inventory'));
+        assert.isBelow(taskNames.indexOf('estate_alert_resource_groups'), taskNames.indexOf('estate_alert_inventory_browse'));
         assert.equal(find('estate_alert_top_resources').content.gridSettings.rowLimit, 5);
     });
 

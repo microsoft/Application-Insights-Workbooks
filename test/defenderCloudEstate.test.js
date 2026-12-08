@@ -448,8 +448,8 @@ describe('Defender for Cloud Estate', () => {
         const results = find('estate_resource_search_results');
         assert.deepEqual(results.content.crossComponentResources, ['{subscriptions}']);
         assert.include(results.content.query, '{EstateResourceSearchInput:escape}');
-        assert.match(results.content.query, /strlen\(SearchText\) >= 3[\s\S]*\| order by Resource asc, ResourceId asc\n\| take 250$/);
-        assert.deepEqual(results.conditionalVisibility,
+        assert.match(results.content.query, /strlen\(SearchText\) >= 3[\s\S]*\| order by Resource asc, ResourceId asc\n\| take 250\n\| summarize PageRows/);
+        assert.deepEqual(find('estate_resource_search_results_browse').conditionalVisibility,
             { parameterName: 'EstateResourceSearchInput', comparison: 'isNotEqualTo', value: '' });
         assert.include(entries.find(e => e.item === results).ancestors.map(i => i.name), 'estate_diagnostics_workspace');
         assert.equal(results.content.exportFieldName, 'ResourceId');
@@ -996,11 +996,64 @@ describe('Defender for Cloud Estate', () => {
             assert.include(queue.query, '| where type =~ "microsoft.resources/subscriptions"');
             assert.include(queue.query, '| project SubscriptionKey = tolower(subscriptionId), SubscriptionName = name');
             assert.include(queue.query, 'iff(isempty(SubscriptionName), strcat("Name unavailable (", subscriptionId, ")"), SubscriptionName)');
-            assert.match(queue.query, /\| order by PriorityRank desc, Recommendation asc, AssessmentId asc\n\| project Recommendation, Risk, Severity, Subscription, ResourceId, AssessmentId, StatusDescription$/);
+            assert.match(queue.query, /\| order by PriorityRank desc, Recommendation asc, AssessmentId asc\n\| project Recommendation, Risk, Severity, Subscription, ResourceId, AssessmentId, StatusDescription\n\| summarize PageRows/);
             assert.deepEqual(queue.gridSettings.labelSettings.find(label => label.columnId === 'Subscription'),
                 { columnId: 'Subscription', label: 'Subscription name' });
             assert.notInclude(queue.gridSettings.labelSettings.map(label => label.columnId), 'subscriptionId');
             assert.equal(queue.gridSettings.formatters[0].formatOptions.linkTarget, 'Resource');
+        }
+    });
+
+    it('bounds search result pages without changing the selected evidence keys', () => {
+        for (const [name, parameter, cap, key] of [
+            ['estate_alert_inventory', 'EstateAlertPage', 250, 'AlertId'],
+            ['estate_resource_search_results', 'EstateResourceSearchPage', 250, 'ResourceId'],
+            ['all_recommendations', 'EstateFindingRecommendationPage', 100, 'AssessmentId'],
+            ['detailed_findings', 'EstateFindingDetailPage', 100, 'FindingId'],
+            ['estate_manager_priorities', 'EstateManagerPriorityPage', 100, 'AssessmentId'],
+            ['estate_company_priorities', 'EstateCompanyPriorityPage', 100, 'AssessmentId']
+        ]) {
+            const grid = find(name);
+            const section = find(`${name}_browse`);
+            assert.equal(grid.content.visualization, 'table', name);
+            assert.equal(grid.content.gridSettings.rowLimit, 25, name);
+            assert.equal(grid.content.exportFieldName, key, name);
+            assert.include(grid.content.query, `| take ${cap}`, name);
+            assert.include(grid.content.query, `| mv-expand with_itemindex=RowIndex PageRow = PageRows limit ${cap}`, name);
+            assert.include(grid.content.query,
+                `RowIndex >= (toint("{${parameter}:escape}") - 1) * 25 and RowIndex < toint("{${parameter}:escape}") * 25`, name);
+            const pagers = section.content.items.filter(item => item.name.startsWith(`${name}_page_`));
+            assert.lengthOf(pagers, cap / 25, name);
+            for (const [index, pager] of pagers.entries()) {
+                const page = index + 1;
+                assert.deepEqual(pager.conditionalVisibility,
+                    { parameterName: parameter, comparison: 'isEqualTo', value: String(page) });
+                const values = pager.content.links.map(link => link.subTarget);
+                assert.sameMembers(values, [...new Set([1, Math.max(1, page - 1), page,
+                    Math.min(page + 1, cap / 25)])].map(String));
+            }
+        }
+    });
+
+    it('applies remediation keywords to the matching count, page and exact selected record', () => {
+        for (const [prefix, stem] of [['estate_manager', 'EstateManagerPriority'],
+            ['estate_company', 'EstateCompanyPriority']]) {
+            const count = find(`${prefix}_priority_counts`).content.query;
+            const grid = find(`${prefix}_priorities`).content;
+            const evidence = find(`${prefix}_priorities_evidence`);
+            const search = `Recommendation contains "{${stem}Search:escape}"`;
+            assert.isBelow(count.indexOf(search), count.indexOf('| summarize MatchingRecords'));
+            assert.include(count, search);
+            assert.include(grid.query, search);
+            assert.include(evidence.content.query, search);
+            assert.equal(grid.exportParameterName, `${stem}Selection`);
+            assert.include(find(`${prefix}_priorities_browse`).content.items, evidence);
+            assert.deepEqual(evidence.content.crossComponentResources, ['{subscriptions}']);
+            assert.deepEqual(evidence.conditionalVisibility,
+                { parameterName: `${stem}Selection`, comparison: 'isNotEqualTo', value: '' });
+            assert.include(evidence.content.query,
+                `isnotempty("{${stem}Selection:escape}") and id =~ "{${stem}Selection:escape}"`);
+            assert.equal(evidence.content.query.includes('EstateActiveReviewSubscription'), prefix === 'estate_company');
         }
     });
 

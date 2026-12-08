@@ -22,6 +22,10 @@ Hunter's **Diagnostics → Resource search** searches authorized Azure resource 
 
 ## From leadership briefing to investigation
 
+**Browsing investigation tables.** Alerts, the recommendation and detailed-finding tables under **All findings**, the Manager **Remediation queue**, Executive/Hunter **Action priorities**, and Diagnostics **Resource search** use the CVE explorer's 25-row paging pattern. Use source filters to narrow the full result set; the grid search filters only the page you see. After changing filters or scope, return to the first page and select a current row. Existing caps remain 250 for alerts/resources and 100 for each recommendation or finding queue. Counts above the tables are calculated before those caps; counts and pages are separate live queries and may briefly differ.
+
+Select an alert, recommendation, or finding to inspect its reported evidence below. **Remediation queue** and **Action priorities** support source-side keywords for recommendation names, resource/assessment IDs, and subscription IDs. Selecting a resource in Diagnostics still hands it to **Resource diagnostics**, where the scope and supported resource type are revalidated.
+
 Start with **Executive briefing** to assess the selected, accessible estate without treating missing data as healthy or combining unrelated signals into an invented company score.
 
 With **Ninja Cat field guide** on, **CISO overview** suggests checking **Reporting gaps** before interpreting the decision brief and points to the remediation and incident views. Scope and interpretation caveats remain visible with the guide off.
