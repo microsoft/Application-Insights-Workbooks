@@ -526,8 +526,10 @@ describe('Defender for Cloud Estate', () => {
         });
         assert.equal(columns.get('subscriptionId').formatter, 5);
         assert.equal(columns.get('SubscriptionResourceId').formatter, 5);
+        assert.notInclude(entries.map(({ item }) => item.name), 'estate_company_search');
         assert.include(comparison.query, 'SubscriptionResourceId = id');
-        assert.include(comparison.query, 'subscriptionId contains "{EstateCompanySearch:escape}"');
+        assert.notInclude(comparison.query, 'EstateCompanySearch');
+        assert.isTrue(comparison.gridSettings.filter);
         assert.equal(comparison.exportFieldName, 'subscriptionId');
         assert.equal(comparison.exportParameterName, 'EstateReviewSubscription');
     });
