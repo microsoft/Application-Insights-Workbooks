@@ -309,7 +309,8 @@ describe('Defender for Cloud Estate', () => {
         assert.isTrue(profile.isRequired);
         assert.equal(profile.value, 'hunter');
         assert.notMatch(JSON.stringify(workbook), /EstateAppendix|estate_appendix_|Show executive appendix/i);
-        assert.equal(parameters.find(p => p.name === 'EstateWorkspace').value, 'soc');
+        assert.equal(parameters.find(p => p.name === 'EstateWorkspace').value, 'executive');
+        assert.equal(parameters.find(p => p.name === 'EstateActiveWorkspace').value, 'executive');
         assert.equal(parameters.find(p => p.name === 'EstateExecutiveView').value, 'briefing');
         assert.equal(parameters.find(p => p.name === 'EstateReviewSubscription').value, 'All');
         assert.deepEqual(find('estate_company_views').content.links.map(link => link.subTarget),
@@ -365,7 +366,19 @@ describe('Defender for Cloud Estate', () => {
             assert.equal(values.EstateActiveReviewSubscription, profile === 'hunter' ? 'focused-subscription' : 'All');
             assert.equal(values.EstateActiveExecutiveView, { hunter: 'priorities', executive: 'briefing', manager: 'none' }[profile]);
         }
-        assert.equal(resolve({}).EstateActiveWorkspace, 'soc');
+        for (const [profile, expectedWorkspace, expectedView] of [
+            ['hunter', 'executive', 'briefing'],
+            ['executive', 'executive', 'briefing'],
+            ['manager', 'manager', 'none']
+        ]) {
+            const state = resolve({ EstateProfile: profile });
+            assert.equal(state.EstateActiveWorkspace, expectedWorkspace, profile);
+            assert.equal(state.EstateActiveExecutiveView, expectedView, profile);
+            assert.isTrue(shown(find(`estate_${expectedWorkspace}_workspace`), state), profile);
+        }
+        assert.equal(resolve({ EstateProfile: 'hunter', EstateWorkspace: 'soc' }).EstateActiveWorkspace, 'soc');
+        assert.equal(resolve({ EstateProfile: 'manager', EstateManagerWorkspace: 'diagnostics' })
+            .EstateActiveWorkspace, 'diagnostics');
         assert.equal(resolve({ ...hunter, EstateProfile: 'executive', EstateLeadershipView: 'incidents' })
             .EstateActiveExecutiveView, 'incidents');
         for (const [tab, name] of [
