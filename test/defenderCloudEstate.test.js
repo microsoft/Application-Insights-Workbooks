@@ -769,6 +769,25 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
+    it('links the recommendation-state view to the detailed remediation list with scope guidance', () => {
+        const posture = find('estate_posture').content.items;
+        const handoff = posture.find(item => item.name === 'estate_posture_recommendation_handoff');
+        const link = posture.find(item => item.name === 'estate_posture_recommendation_link');
+        assert.ok(handoff);
+        assert.include(handoff.content.json, 'Remediation → Recommendations & resources');
+        assert.include(handoff.content.json, 'scoped to selected subscriptions and capped at 100 records');
+        assert.deepEqual(link.content.links.map(({ cellValue, linkTarget, linkLabel, subTarget }) =>
+            ({ cellValue, linkTarget, linkLabel, subTarget })), [{
+            cellValue: 'EstateSection',
+            linkTarget: 'parameter',
+            linkLabel: 'Open detailed recommendations',
+            subTarget: 'assessment'
+        }]);
+        assert.equal(find('wkbk_main_param').content.parameters
+            .find(parameter => parameter.name === 'EstateRemediationView').value, 'recommendations');
+        assert.ok(find('estate_remediation_recommendations'));
+    });
+
     it('compares accessible and selected scope in Diagnostics without a redundant show/hide toggle', () => {
         const selected = find('estate_scope_selected_count').content.parameters[0];
         assert.deepEqual(selected.crossComponentResources, ['{subscriptions}']);
