@@ -143,7 +143,7 @@ describe('Defender for Cloud Estate', () => {
         assert.equal(parameters.find(p => p.name === 'EstateExecutiveView').value, 'briefing');
         assert.equal(parameters.find(p => p.name === 'EstateReviewSubscription').value, 'All');
         assert.deepEqual(find('estate_company_views').content.links.map(link => link.subTarget),
-            ['briefing', 'priorities', 'incidents', 'assurance']);
+            ['briefing', 'priorities', 'incidents', 'assurance', 'zerotrust']);
         assert.deepEqual(find('estate_company_destinations').content.links.map(link => link.subTarget),
             ['soc', 'response', 'zerotrust', 'governance']);
         const executive = entries.filter(({ ancestors }) => ancestors.some(a => a.name === 'estate_executive_workspace'));
@@ -334,7 +334,7 @@ describe('Defender for Cloud Estate', () => {
         assert.include(intro, 'Copilot may not have access to rendered results');
         assert.include(find('estate_ai_field_guide_response').content.json, 'Alert age is not MTTR');
         assert.include(find('estate_ai_field_guide_zero_trust').content.json,
-            'does not run or import the Zero Trust Assessment');
+            'No imported assessment run exists');
         assert.include(find('estate_ai_field_guide_assurance').content.json, 'estimates are not actual spend');
     });
 
@@ -523,7 +523,7 @@ describe('Defender for Cloud Estate', () => {
         assert.include(closed.query, '| take 100');
     });
 
-    it('makes Zero Trust a transparent evidence crosswalk rather than an invented assessment', () => {
+    it('keeps unmeasured Zero Trust areas explicit alongside native checks', () => {
         const copy = find('estate_zt_crosswalk').content.json;
         for (const pillar of ['Identity', 'Devices', 'Network', 'Data', 'Infrastructure', 'SecOps', 'AI']) {
             assert.include(copy, `| ${pillar} |`);
