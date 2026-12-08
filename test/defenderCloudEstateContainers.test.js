@@ -62,7 +62,8 @@ describe('Defender for Cloud Estate container-security source integration', () =
 
     it('separates multi-cloud registry images from Kubernetes runtime containers', () => {
         const tabs = find('estate_findings_vulnerability_tabs').content.links;
-        assert.deepEqual(tabs.map(link => link.subTarget), ['machines', 'containers', 'runtime', 'sql']);
+        assert.deepEqual(tabs.map(link => link.subTarget),
+            ['overview', 'explorer', 'machines', 'containers', 'runtime', 'sql', 'devops']);
         const runtime = find('findings_vulnerability_runtime');
         assert.deepEqual(runtime.conditionalVisibility, {
             parameterName: 'EstateVulnerabilityView', comparison: 'isEqualTo', value: 'runtime'
