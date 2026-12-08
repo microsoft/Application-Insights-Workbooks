@@ -41,8 +41,8 @@ describe('Defender for Cloud Estate regulatory compliance', () => {
             for (const [, reference] of references) assert.include(declared, reference, reference);
         }
         const queries = compliance.concat(readiness).filter(e => e.item.type === 3);
-        assert.lengthOf(queries, 27);
-        assert.lengthOf(new Set(queries.map(e => e.item.name)), 27);
+        assert.lengthOf(queries, 29);
+        assert.lengthOf(new Set(queries.map(e => e.item.name)), 29);
         assert.isFalse(compliance.some(e => e.item.name === 'ReadinessExportSettingChecks'));
         assert.isFalse(readiness.some(e => e.item.name === 'HistoryWeeklyPassRate'));
         assert.include(find('abouttext').content.json, 'Zero Trust evidence');
@@ -116,7 +116,7 @@ describe('Defender for Cloud Estate regulatory compliance', () => {
             { parameterName: validated.name, comparison: 'isNotEqualTo', value: '' });
         assert.equal(find('ComplianceHistoryViews').content.loadType, 'explicit');
         const history = within('estate_compliance_history').filter(e => e.item.type === 3);
-        assert.lengthOf(history, 4);
+        assert.lengthOf(history, 6);
         for (const { item, ancestors } of history) {
             assert.include(ancestors, find('estate_compliance_history_allowed'));
             assert.include(ancestors, find('ComplianceHistoryViews'));
@@ -138,6 +138,25 @@ describe('Defender for Cloud Estate regulatory compliance', () => {
         const delivery = find('ReadinessHistory').content;
         assert.deepEqual(delivery.crossComponentResources, ['{EstateComplianceDeliveryWorkspace}']);
         assert.equal(find('ReadinessHistory').conditionalVisibility.parameterName, 'EstateComplianceDeliveryCheck');
+    });
+
+    it('compares recommendation and resource states only across observed snapshot pairs', () => {
+        const counts = find('HistoryRecommendationChangeCounts').content.query;
+        const details = find('HistoryRecommendationChanges').content.query;
+        for (const query of [counts, details]) {
+            assert.include(query, '| where IsSnapshot == true');
+            assert.include(query, 'isnotempty(ControlId) and isnotempty(RecommendationId) and isnotempty(AssessedResourceId)');
+            assert.include(query, 'PairDays | where isnotnull(PreviousDay)');
+            assert.include(query, 'join kind=fullouter');
+            assert.include(query, 'Not observed in latest snapshot');
+            assert.include(query, 'Newly observed');
+            assert.include(query, 'CurrentState == \'Passed\' and PreviousState == \'Failed\'');
+        }
+        assert.notInclude(counts, '| take 250');
+        assert.include(details, '| take 250');
+        assert.include(details, 'AssessedResourceId startswith \'/subscriptions/\'');
+        assert.include(find('estate_compliance_history_contract').content.json, 'Continuous export');
+        assert.include(find('estate_compliance_recommendation_history_contract').content.json, 'not remediation');
     });
 
     it('provides view-specific Ninja Cat AI guidance without hiding evidence when tips are off', () => {
