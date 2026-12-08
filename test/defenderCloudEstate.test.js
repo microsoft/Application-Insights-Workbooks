@@ -1561,7 +1561,7 @@ describe('Defender for Cloud Estate', () => {
         }));
     });
 
-    it('keeps the mascot in the header and guide introductions, not repeated throughout evidence views', () => {
+    it('keeps the main mascot in the header and AI guide introduction, not repeated throughout evidence views', () => {
         const imagePath = path.join('Workbooks', 'Azure Security Center', 'Defender for Cloud Estate',
             'Images', 'ninja-cat.png');
         const png = fs.readFileSync(imagePath);
@@ -1575,10 +1575,36 @@ describe('Defender for Cloud Estate', () => {
         assert.match(imageUrl, /^https:\/\/raw\.githubusercontent\.com\/billmcilhargey\/Application-Insights-Workbooks\/[a-f0-9]{40}\//);
         const tips = entries.filter(({ item }) => item.type === 1 &&
             item.content.json?.includes(imageUrl) && item.name !== 'estate_header');
-        assert.sameMembers(tips.map(({ item }) => item.name), ['estate_profile_guide', 'estate_ai_field_guide_intro']);
+        assert.sameMembers(tips.map(({ item }) => item.name), ['estate_ai_field_guide_intro']);
         for (const { item } of tips) {
             assert.include(item.content.json, `<img src="${imageUrl}" alt="" width="20" height="20" />`, item.name);
         }
+    });
+
+    it('pairs each profile guide bullet with its own decorative artwork and readable role name', () => {
+        const guide = find('estate_profile_guide').content.json;
+        const [list, scope] = guide.split('\n\n');
+        const bullets = list.split('\n');
+        const roles = [
+            ['Security Hunter', 'profile-security-hunter.png'],
+            ['Security Manager', 'profile-security-manager.png'],
+            ['Executive', 'profile-executive.png']
+        ];
+        assert.lengthOf(bullets, roles.length);
+        for (const [index, [name, file]] of roles.entries()) {
+            const match = bullets[index].match(/^- <img src="([^"]+)" alt="" width="22" height="22" \/> \*\*([^*]+)\*\* (.+)$/);
+            assert.isNotNull(match, name);
+            assert.equal(match[2], name);
+            const url = new URL(match[1]);
+            assert.equal(url.origin, 'https://raw.githubusercontent.com');
+            const [owner, repo, revision, ...asset] = decodeURIComponent(url.pathname).slice(1).split('/');
+            assert.equal(`${owner}/${repo}`, 'billmcilhargey/Application-Insights-Workbooks');
+            assert.match(revision, /^[a-f0-9]{40}$/);
+            assert.deepEqual(asset, ['Workbooks', 'Azure Security Center', 'Defender for Cloud Estate', 'Images', file]);
+            assert.equal(fs.readFileSync(path.join(...asset)).subarray(1, 4).toString(), 'PNG');
+        }
+        assert.include(bullets[0], '**Security Hunter** (default)');
+        assert.include(scope, 'Profiles do not change access or subscription scope.');
     });
 
     it('opens with task navigation and keeps large scope and plan guidance on demand', () => {
