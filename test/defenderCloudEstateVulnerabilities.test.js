@@ -48,7 +48,7 @@ describe('Defender for Cloud Estate vulnerability source integration', () => {
         assert.include(entries.find(e => e.item.name === 'findings_vulnerability_workspace')
             .ancestors.map(item => item.name), 'estate_soc_workspace');
         assert.deepEqual(find('estate_findings_vulnerability_tabs').content.links.map(link =>
-            link.subTarget), ['machines', 'containers', 'sql']);
+            link.subTarget), ['machines', 'containers', 'runtime', 'sql']);
         assert.equal(find('findings_vulnerability_search').content.parameters[0].name,
             'VulnerabilitySearch');
         assert.equal(find('findings_search').content.parameters.find(p =>
@@ -62,16 +62,17 @@ describe('Defender for Cloud Estate vulnerability source integration', () => {
         const summary = query('findings_vulnerability_workload_counts');
         for (const fragment of [
             'Microsoft.Compute/virtualMachines', 'Microsoft.HybridCompute/machines',
-            'ResourceType =~ \".containerimage\"', 'properties.resourceDetails.Source',
-            'SQL Vulnerability Assessment', 'Unhealthy', 'DistinctReportedScopes',
-            'MissingScopeAssessmentRecords'
+            'ResourceType =~ \".containerimage\"', 'ResourceType =~ \"K8s-container\"',
+            'properties.resourceDetails.Source', 'SQL Vulnerability Assessment', 'Unhealthy',
+            'Environment', 'Surface', 'AssessmentRecords'
         ]) assert.include(summary, fragment);
-        assert.include(summary, 'by Workload, ResourceScopeId');
         assert.notInclude(summary, 'value::tenant');
         assert.notInclude(summary, '{Subscription:subid}');
         assert.include(query('findings_vulnerability_cve_severity'), 'microsoft.security/cvedetails');
         assert.include(query('findings_vulnerability_cve_severity'), 'DistinctCVEs');
         assert.include(query('findings_vulnerability_cve_severity'), '\"Unknown\"');
+        assert.include(query('findings_vulnerability_cve_severity'), 'K8s-container');
+        assert.include(query('findings_vulnerability_cve_severity'), '.containerimage');
         assert.include(query('findings_vulnerability_sql_severity'), 'RuleId');
         assert.include(query('findings_vulnerability_sql_severity'), 'DistinctRuleIds');
         assert.include(query('findings_vulnerability_sql_severity'), '| where isnotempty(RuleId)');
