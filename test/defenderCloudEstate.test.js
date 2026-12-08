@@ -256,7 +256,7 @@ describe('Defender for Cloud Estate', () => {
         assert.equal(profile.value, 'hunter');
         assert.deepEqual(JSON.parse(profile.jsonData), [
             { value: 'manager', label: 'Security Manager' }, { value: 'executive', label: 'Executive' },
-            { value: 'hunter', label: 'Security Hunter' }
+            { value: 'hunter', label: 'Security Hunter', selected: true }
         ]);
         assert.notMatch(JSON.stringify(workbook), /EstateAppendix|estate_appendix_|Show executive appendix/i);
         assert.equal(parameters.find(p => p.name === 'EstateWorkspace').value, 'soc');
@@ -1175,9 +1175,22 @@ describe('Defender for Cloud Estate', () => {
         assert.isFalse(guide.multiSelect);
         assert.deepEqual(guide.typeSettings.additionalResourceOptions, []);
         assert.deepEqual(JSON.parse(guide.jsonData),
-            [{ value: 'On', label: 'On' }, { value: 'Off', label: 'Off' }]);
+            [{ value: 'On', label: 'On', selected: true }, { value: 'Off', label: 'Off' }]);
         assert.isFalse(entries.some(({ item }) => /^additional_information_toggle_/.test(item.name)));
         assert.notInclude(JSON.stringify(workbook), 'Additional information:');
+    });
+
+    it('marks each scalar required static choice default in its JSON options', () => {
+        const parameters = entries.flatMap(({ item }) => item.content?.parameters || []);
+        for (const parameter of parameters) {
+            if (!parameter.isRequired || ![2, 10].includes(parameter.type) || !parameter.jsonData ||
+                parameter.value == null || parameter.value === '' || Array.isArray(parameter.value)) continue;
+            const options = JSON.parse(parameter.jsonData);
+            const matches = options.filter(option => String(option.value) === String(parameter.value));
+            if (matches.length !== 1) continue;
+            assert.deepEqual(options.filter(option => option.selected).map(option => String(option.value)),
+                [String(parameter.value)], parameter.name);
+        }
     });
 
     it('keeps optional tips and AI instructions under one switch without hiding evidence or essential contracts', () => {
