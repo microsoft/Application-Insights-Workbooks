@@ -492,14 +492,11 @@ describe('Defender for Cloud Estate', () => {
         const totalGrid = find('Grand total').content;
         assert.equal(totalGrid.title, 'Known costs across cloud providers (USD)');
         assert.equal(totalGrid.query, find('estate_cost_by_cloud').content.query);
-        assert.deepEqual(totalGrid.gridSettings.hierarchySettings, {
-            treeType: 1,
-            groupBy: ['Cloud Environment'],
-            expandTopLevel: false,
-            finalBy: 'Cloud'
-        });
+        assert.isUndefined(totalGrid.gridSettings.hierarchySettings);
         assert.isAbove(totalGrid.gridSettings.formatters.length, 1);
-        assert.equal(totalGrid.gridSettings.formatters.find(f => f.columnMatch === 'Cloud').formatter, 5);
+        assert.equal(totalGrid.gridSettings.formatters.find(f => f.columnMatch === 'Cloud').formatter, 1);
+        assert.deepInclude(totalGrid.gridSettings.labelSettings,
+            { columnId: 'Cloud', label: 'Cloud' });
         for (const name of ['pricing grid sum', 'aws pricing grid sum', 'gcp pricing grid sum']) {
             assert.include(find(name).content.query, "['Cloud Environment'] = 'All'");
         }
