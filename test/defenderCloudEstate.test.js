@@ -1091,7 +1091,7 @@ describe('Defender for Cloud Estate', () => {
         assert.include(chart.query, 'AccessibleCount = count()');
         assert.include(chart.query, 'tolong("{EstateSelectedSubscriptionCount:escape}")');
         assert.include(chart.query, '| where isnotnull(SelectedCount)');
-        assert.include(chart.query, 'pack("Scope", "Accessible in current directory", "Subscriptions", AccessibleCount)');
+        assert.include(chart.query, 'pack("Scope", "Accessible portal scope", "Subscriptions", AccessibleCount)');
         assert.include(chart.query, 'pack("Scope", "Selected for this workbook", "Subscriptions", SelectedCount)');
         assert.include(chart.query, '| mv-expand ScopeCount = ScopeCounts limit 2');
         assert.notInclude(find('wkbk_main_param').content.parameters.map(p => p.name), 'EstateScopeDiagnostics');
@@ -1108,6 +1108,7 @@ describe('Defender for Cloud Estate', () => {
         for (const table of [accessible, detail]) {
             assert.equal(table.visualization, 'table');
             assert.include(table.query, 'SubscriptionId = subscriptionId');
+            assert.include(table.query, 'TenantId = tostring(tenantId)');
             assert.include(table.query, 'ReportedState = tostring(properties.state)');
             assert.equal(table.gridSettings.rowLimit, 1000);
         }
@@ -1116,6 +1117,8 @@ describe('Defender for Cloud Estate', () => {
             link.cellValue === 'subscriptions' && link.subTarget === 'value::all')));
         assert.include(find('estate_scope_comparison_guide_contract').content.json,
             'Local searches and selections apply only to their own task');
+        assert.include(find('estate_scope_diagnostics_guide_contract').content.json,
+            'whole-subscription Azure Lighthouse delegation');
     });
 
     it('limits provider coverage details to the selected supported workload', () => {
