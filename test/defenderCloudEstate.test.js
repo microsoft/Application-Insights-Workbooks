@@ -723,9 +723,21 @@ describe('Defender for Cloud Estate', () => {
         assert.include(priorities.query, 'ReportedResourceId startswith "/subscriptions/"');
         assert.include(priorities.query, '| take 100');
         assert.equal(priorities.gridSettings.formatters[0].formatOptions.linkTarget, 'Resource');
-        const counts = find('estate_company_priority_counts').content.query;
-        assert.notInclude(counts, '| take 100');
-        assert.include(counts, 'MatchingRecords = count()');
+        for (const name of ['estate_company_priority_counts', 'estate_manager_priority_counts']) {
+            const counts = find(name).content;
+            assert.notInclude(counts.query, '| take 100');
+            assert.include(counts.query, 'MatchingRecords = count()');
+            assert.include(counts.query, '"Matching unhealthy records", "Value", MatchingRecords');
+            assert.include(counts.query, '"High/critical priority (risk first)", "Value", HighOrCritical');
+            assert.include(counts.query, '"Risk/severity unavailable or unrecognized", "Value", WithoutRiskOrSeverity');
+            assert.include(counts.query, '"Maximum displayed rows", "Value", 100');
+            assert.include(counts.query, '| mv-expand MetricRow = Metrics limit 4');
+            assert.include(counts.query, '| project Metric = tostring(MetricRow.Metric), Value = tolong(MetricRow.Value)');
+            assert.equal(counts.gridSettings.filter, false);
+        }
+        assert.include(find('estate_company_priority_counts').content.query,
+            'subscriptionId =~ "{EstateActiveReviewSubscription:escape}"');
+        assert.notInclude(find('estate_manager_priority_counts').content.query, 'EstateActiveReviewSubscription');
         const clearFocus = find('estate_company_clear_focus').content;
         const clearAlert = find('estate_clear_alert').content;
         assert.equal(clearFocus.links[0].cellValue, 'EstateReviewSubscription');
