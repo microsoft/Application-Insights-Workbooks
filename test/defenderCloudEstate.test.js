@@ -911,7 +911,8 @@ describe('Defender for Cloud Estate', () => {
         assert.isFalse(entries.some(({ item }) => item.name === 'estate_reset_scope'));
         assert.isFalse(entries.some(({ item }) => item.type === 11 && item.content.links?.some(link =>
             link.cellValue === 'subscriptions' && link.subTarget === 'value::all')));
-        assert.include(find('estate_scope_guide').content.json, 'Local searches and selections apply only to their own task');
+        assert.include(find('estate_scope_comparison_guide_contract').content.json,
+            'Local searches and selections apply only to their own task');
     });
 
     it('limits provider coverage details to the selected supported workload', () => {
@@ -1199,7 +1200,7 @@ describe('Defender for Cloud Estate', () => {
         const optionalNames = [
             'estate_company_handoff', 'estate_company_ai_contract', 'estate_company_comparison_guide',
             'estate_score_subscriptions_guide', 'estate_score_control_guide', 'estate_score_mapping_guide',
-            'estate_score_history_setup', 'estate_score_control_history_guide', 'estate_response_backlog_guide',
+            'estate_score_history_setup', 'estate_score_control_history_guide',
             'OverviewControlOutcomesGuidance', 'OverviewGuidance', 'WorkloadGuidance', 'WorkloadDetailGuidance',
             'WorkloadSelectedResourceGuidance', 'text - 2', 'SelectedControlGuidance',
             'ReadinessStandardsSetupTips', 'ReadinessPlansSetupTips', 'ReadinessNextSteps',
@@ -1228,14 +1229,11 @@ describe('Defender for Cloud Estate', () => {
         }
         assert.notInclude(JSON.stringify(workbook), '"style": "pills"');
         assert.isFalse(entries.some(({ item }) => item.conditionalVisibility?.parameterName === 'info'));
-        const guidance = entries.find(({ item }) => item.name === 'cspm_overview_guidance');
-        assert.isTrue(guidance.ancestors.some(parent =>
-            parent.conditionalVisibility?.parameterName === 'ShowAdditionalInformation'));
         assert.isNotEmpty(find('estate_recommendation_states').content.noDataMessage);
         assert.include(find('estate_recommendation_states').content.query, '| where Records > 0');
     });
 
-    it('uses a bounded decorative mascot beside every optional text panel', () => {
+    it('keeps the mascot in the header and guide introductions, not repeated throughout evidence views', () => {
         const imagePath = path.join('Workbooks', 'Azure Security Center', 'Defender for Cloud Estate',
             'Images', 'ninja-cat.png');
         const png = fs.readFileSync(imagePath);
@@ -1247,9 +1245,9 @@ describe('Defender for Cloud Estate', () => {
         assert.include(header, 'alt="" width="32" height="32"');
         const imageUrl = header.match(/<img src="([^"]+)"/)[1];
         assert.match(imageUrl, /^https:\/\/raw\.githubusercontent\.com\/billmcilhargey\/Application-Insights-Workbooks\/[a-f0-9]{40}\//);
-        const tips = entries.filter(({ item, ancestors }) => item.type === 1 && [...ancestors, item]
-            .some(parent => parent.conditionalVisibility?.parameterName === 'ShowAdditionalInformation'));
-        assert.isNotEmpty(tips);
+        const tips = entries.filter(({ item }) => item.type === 1 &&
+            item.content.json?.includes(imageUrl) && item.name !== 'estate_header');
+        assert.sameMembers(tips.map(({ item }) => item.name), ['estate_profile_guide', 'estate_ai_field_guide_intro']);
         for (const { item } of tips) {
             assert.include(item.content.json, `<img src="${imageUrl}" alt="" width="20" height="20" />`, item.name);
         }
@@ -1260,7 +1258,7 @@ describe('Defender for Cloud Estate', () => {
             ['estate_header', 'wkbk_main_param', 'estate_profile_guide', 'estate_workspaces']);
         assert.deepEqual(find('estate_profile_guide').conditionalVisibility,
             { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On' });
-        for (const name of ['estate_scope_summary', 'estate_ai_field_guide_information']) {
+        for (const name of ['estate_scope_summary', 'estate_ai_field_guide_information', 'estate_plan_coverage_field_guide']) {
             assert.equal(find(name).content.loadType, 'explicit', name);
             assert.isNotEmpty(find(name).content.loadButtonText, name);
         }
