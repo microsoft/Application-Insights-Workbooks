@@ -178,22 +178,6 @@ describe('Defender for Cloud Estate', () => {
                     EstateProfile: profile, EstateWorkspace: 'governance',
                     EstateManagerWorkspace: 'governance', EstateCoverageView: hunterTab
                 });
-
-                it('shows the Zero Trust evidence and prompt only in the selected Assurance tab', () => {
-                    const chart = entries.find(({ item }) => item.name === 'estate_zt_chart');
-                    const prompt = entries.find(({ item }) => item.name === 'estate_ai_field_guide_zero_trust');
-                    for (const [profile, workspace, tab] of [
-                        ['hunter', 'EstateWorkspace', 'EstateCoverageView'],
-                        ['manager', 'EstateManagerWorkspace', 'EstateManagerCoverageView']
-                    ]) {
-                        const state = { EstateProfile: profile, [workspace]: 'governance', [tab]: 'zerotrust' };
-                        assert.isTrue(eligible(chart, resolve({ ...state, ShowAiPrompts: 'Off' })));
-                        assert.isTrue(eligible(prompt, resolve({ ...state, ShowAiPrompts: 'On' })));
-                        assert.isFalse(eligible(prompt, resolve({ ...state, ShowAiPrompts: 'Off' })));
-                        assert.isFalse(eligible(chart, resolve({ ...state, [tab]: 'compliance' })));
-                        assert.isFalse(eligible(chart, resolve({ ...state, [workspace]: 'diagnostics' })));
-                    }
-                });
                 assert.equal(values.EstateActiveCoverageView, profile === 'manager' ? 'compliance' : 'none');
                 for (const name of ['estate_compliance', 'estate_connector_inventory', 'estate_coverage',
                     'estate_devops_evidence', 'estate_cost_workspace']) {
@@ -202,6 +186,22 @@ describe('Defender for Cloud Estate', () => {
                         `${profile}/${hunterTab}/${name}`);
                 }
             }
+        }
+    });
+
+    it('shows the Zero Trust evidence and prompt only in the selected Assurance tab', () => {
+        const chart = entries.find(({ item }) => item.name === 'estate_zt_chart');
+        const prompt = entries.find(({ item }) => item.name === 'estate_ai_field_guide_zero_trust');
+        for (const [profile, workspace, tab] of [
+            ['hunter', 'EstateWorkspace', 'EstateCoverageView'],
+            ['manager', 'EstateManagerWorkspace', 'EstateManagerCoverageView']
+        ]) {
+            const state = { EstateProfile: profile, [workspace]: 'governance', [tab]: 'zerotrust' };
+            assert.isTrue(eligible(chart, resolve({ ...state, ShowAiPrompts: 'Off' })));
+            assert.isTrue(eligible(prompt, resolve({ ...state, ShowAiPrompts: 'On' })));
+            assert.isFalse(eligible(prompt, resolve({ ...state, ShowAiPrompts: 'Off' })));
+            assert.isFalse(eligible(chart, resolve({ ...state, [tab]: 'compliance' })));
+            assert.isFalse(eligible(chart, resolve({ ...state, [workspace]: 'diagnostics' })));
         }
     });
 
