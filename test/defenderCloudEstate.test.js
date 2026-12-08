@@ -799,17 +799,57 @@ describe('Defender for Cloud Estate', () => {
         });
     });
 
-    it('keeps information optional without removing headings or no-data messages', () => {
-        const toggleOn = find('additional_information_toggle_on');
-        const toggleOff = find('additional_information_toggle_off');
-        assert.deepEqual(toggleOn.conditionalVisibility,
-            { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On' });
-        assert.deepEqual(toggleOff.conditionalVisibility,
-            { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'Off' });
-        assert.deepEqual(toggleOn.content.links.map(({ linkLabel, subTarget, style }) =>
-            [linkLabel, subTarget, style]), [['Additional information: On', 'Off', 'primary']]);
-        assert.deepEqual(toggleOff.content.links.map(({ linkLabel, subTarget, style }) =>
-            [linkLabel, subTarget, style]), [['Additional information: Off', 'On', 'secondary']]);
+    it('places the default-on field-guide picker directly beside Subscriptions without a separate toggle row', () => {
+        const parameters = find('wkbk_main_param').content.parameters;
+        assert.deepEqual(parameters.filter(p => !p.isHiddenWhenLocked).map(p => p.name),
+            ['subscriptions', 'ShowAdditionalInformation']);
+        const guide = parameters[1];
+        assert.equal(guide.type, 10);
+        assert.equal(guide.label, 'Ninja Cat field guide');
+        assert.equal(guide.value, 'On');
+        assert.isTrue(guide.isRequired);
+        assert.isTrue(guide.isGlobal);
+        assert.isFalse(guide.multiSelect);
+        assert.deepEqual(guide.typeSettings.additionalResourceOptions, []);
+        assert.deepEqual(JSON.parse(guide.jsonData),
+            [{ value: 'On', label: 'On' }, { value: 'Off', label: 'Off' }]);
+        assert.isFalse(entries.some(({ item }) => /^additional_information_toggle_/.test(item.name)));
+        assert.notInclude(JSON.stringify(workbook), 'Additional information:');
+    });
+
+    it('keeps optional tips and AI instructions under one switch without hiding evidence or essential contracts', () => {
+        const guideGates = ({ item, ancestors }) => [...ancestors, item].filter(parent =>
+            parent.conditionalVisibility?.parameterName === 'ShowAdditionalInformation');
+        const optionalNames = [
+            'estate_company_handoff', 'estate_company_ai_contract', 'estate_company_comparison_guide',
+            'estate_score_subscriptions_guide', 'estate_score_control_guide', 'estate_score_mapping_guide',
+            'estate_score_history_setup', 'estate_score_control_history_guide', 'estate_response_backlog_guide',
+            'OverviewControlOutcomesGuidance', 'OverviewGuidance', 'WorkloadGuidance', 'WorkloadDetailGuidance',
+            'WorkloadSelectedResourceGuidance', 'text - 2', 'SelectedControlGuidance',
+            'ReadinessStandardsSetupTips', 'ReadinessPlansSetupTips', 'ReadinessNextSteps',
+            'ReadinessExportSettingChecksTips', 'ReadinessHistorySetupTips'
+        ];
+        for (const name of optionalNames) {
+            const entry = entries.find(({ item }) => item.name === name);
+            assert.exists(entry, name);
+            const gates = guideGates(entry);
+            assert.isNotEmpty(gates, name);
+            for (const state of ['On', 'Off']) {
+                assert.equal(gates.every(parent => parent.conditionalVisibility.value === state),
+                    state === 'On', `${name}/${state}`);
+            }
+        }
+        for (const entry of entries.filter(({ item }) => item.type === 3 || item.type === 9)) {
+            assert.isEmpty(guideGates(entry), entry.item.name);
+        }
+        for (const name of ['estate_scope_comparison_guide_contract', 'estate_scope_diagnostics_guide_contract',
+            'estate_score_subscriptions_guide_contract', 'estate_response_backlog_guide_contract',
+            'WorkloadDetailGuidance_contract', 'estate_company_incident_contract', 'estate_cost_warning',
+            'attack_path_entity_selection_prompt', 'estate_company_briefing_heading']) {
+            const entry = entries.find(({ item }) => item.name === name);
+            assert.exists(entry, name);
+            assert.isEmpty(guideGates(entry), name);
+        }
         assert.notInclude(JSON.stringify(workbook), '"style": "pills"');
         assert.isFalse(entries.some(({ item }) => item.conditionalVisibility?.parameterName === 'info'));
         const guidance = entries.find(({ item }) => item.name === 'cspm_overview_guidance');
@@ -817,5 +857,40 @@ describe('Defender for Cloud Estate', () => {
             parent.conditionalVisibility?.parameterName === 'ShowAdditionalInformation'));
         assert.isNotEmpty(find('estate_recommendation_states').content.noDataMessage);
         assert.include(find('estate_recommendation_states').content.query, '| where Records > 0');
+    });
+
+    it('uses a bounded decorative mascot beside every optional text panel', () => {
+        const imagePath = path.join('Workbooks', 'Azure Security Center', 'Defender for Cloud Estate',
+            'Images', 'ninja-cat.png');
+        const png = fs.readFileSync(imagePath);
+        assert.equal(png.subarray(1, 4).toString(), 'PNG');
+        assert.equal(png.readUInt32BE(16), 128);
+        assert.equal(png.readUInt32BE(20), 128);
+        assert.isBelow(png.length, 25000);
+        const header = find('estate_header').content.json;
+        assert.include(header, 'alt="" width="32" height="32"');
+        const imageUrl = header.match(/<img src="([^"]+)"/)[1];
+        assert.match(imageUrl, /^https:\/\/raw\.githubusercontent\.com\/billmcilhargey\/Application-Insights-Workbooks\/[a-f0-9]{40}\//);
+        const tips = entries.filter(({ item, ancestors }) => item.type === 1 && [...ancestors, item]
+            .some(parent => parent.conditionalVisibility?.parameterName === 'ShowAdditionalInformation'));
+        assert.isNotEmpty(tips);
+        for (const { item } of tips) {
+            assert.include(item.content.json, `<img src="${imageUrl}" alt="" width="20" height="20" />`, item.name);
+        }
+    });
+
+    it('opens with task navigation rather than tall scope charts or full AI prompts', () => {
+        assert.deepEqual(workbook.items.slice(0, 3).map(item => item.name),
+            ['estate_header', 'wkbk_main_param', 'estate_workspaces']);
+        for (const name of ['estate_scope_summary', 'estate_ai_field_guide_information']) {
+            assert.equal(find(name).content.loadType, 'explicit', name);
+            assert.isNotEmpty(find(name).content.loadButtonText, name);
+        }
+        for (const name of ['estate_scope_comparison', 'estate_scope_selected_count', 'estate_scope_diagnostics']) {
+            const entry = entries.find(({ item }) => item.name === name);
+            assert.include(entry.ancestors.map(item => item.name), 'estate_scope_summary', name);
+        }
+        assert.isFalse(entries.some(({ item }) =>
+            ['estate_accessible_subscriptions', 'estate_selected_subscriptions'].includes(item.name)));
     });
 });
