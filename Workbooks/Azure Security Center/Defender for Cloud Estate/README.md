@@ -6,6 +6,8 @@ The [Ninja Cat field-guide mascot](./Images/ninja-cat.png) is original AI-genera
 
 All accessible subscriptions in the current directory are selected by default. Use **Subscriptions** to narrow scope or select **All** again. Below it, **Ninja Cat field guide** and **Ninja Cat AI prompts** each show only **On** and **Off** and independently default to **On**. **Profile View** shows only **Security Manager**, **Executive**, and **Security Hunter** (default). The field guide explains the profiles; the AI control shows suggested review prompts. In Security Hunter and Security Manager, use the workspace tabs at the top to switch views. Profile changes affect navigation and loading, not authorization or subscription scope.
 
+The **Changelog** control defaults to **Off**. Select **On** to show the **v0.01 — Initial alpha release for testing** notes above workspace navigation in any profile.
+
 Open **Diagnostics → Subscription scope** and load the scope checks when investigating access. One comparison chart shows accessible versus selected subscriptions; equal bars (for example 7 and 7) mean all currently accessible subscriptions are selected, **not** that they are protected. Accessible and selected subscription tables appear below the chart with names, IDs and reported states to compare by ID, without another show/hide toggle. The tables display up to 1,000 records each; the chart uses separately queried counts, so the counts can briefly differ as selections or access change. These scopes respect the signed-in account's access and do not enumerate other directories. Changing subscription scope does not reset local task filters or cost assumptions. Scope diagnostics remain available when field-guide tips are off.
 
 | Profile View | What it shows |

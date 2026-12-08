@@ -1313,7 +1313,7 @@ describe('Defender for Cloud Estate', () => {
         });
     });
 
-    it('renders only On/Off or profile names in the three header controls', () => {
+    it('renders only On/Off or profile names in the header controls', () => {
         const parameters = find('wkbk_main_param').content.parameters;
         assert.deepEqual(parameters.filter(p => !p.isHiddenWhenLocked).map(p => p.name),
             ['subscriptions']);
@@ -1321,6 +1321,7 @@ describe('Defender for Cloud Estate', () => {
         for (const [control, title, parameter, defaultValue, choices] of [
             ['field_guide', 'Ninja Cat field guide', 'ShowAdditionalInformation', 'On', toggle],
             ['ai_prompts', 'Ninja Cat AI prompts', 'ShowAiPrompts', 'On', toggle],
+            ['changelog', 'Changelog', 'ShowChangelog', 'Off', toggle],
             ['profile', 'Profile View', 'EstateProfile', 'hunter',
                 [['Security Manager', 'manager'], ['Executive', 'executive'], ['Security Hunter', 'hunter']]]
         ]) {
@@ -1337,6 +1338,17 @@ describe('Defender for Cloud Estate', () => {
             assert.deepEqual(tabs.content.links.map(link =>
                 [link.linkLabel, link.subTarget, link.linkTarget, link.cellValue]),
             choices.map(([label, value]) => [label, value, 'parameter', parameter]), control);
+        }
+    });
+
+    it('hides the alpha release notes by default and shows them on demand in every profile', () => {
+        const changelog = entries.find(({ item }) => item.name === 'estate_changelog');
+        assert.include(changelog.item.content.json, 'v0.01 — Initial alpha release for testing');
+        assert.isFalse(eligible(changelog, resolve()));
+        for (const EstateProfile of ['hunter', 'manager', 'executive']) {
+            const state = { EstateProfile, ShowAdditionalInformation: 'Off', ShowAiPrompts: 'Off' };
+            assert.isTrue(eligible(changelog, resolve({ ...state, ShowChangelog: 'On' })), EstateProfile);
+            assert.isFalse(eligible(changelog, resolve({ ...state, ShowChangelog: 'Off' })), EstateProfile);
         }
     });
 
@@ -1510,9 +1522,10 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('opens with task navigation and keeps large scope and plan guidance on demand', () => {
-        assert.deepEqual(workbook.items.slice(0, 7).map(item => item.name),
+        assert.deepEqual(workbook.items.slice(0, 9).map(item => item.name),
             ['estate_header', 'wkbk_main_param', 'estate_field_guide_control', 'estate_ai_prompts_control',
-                'estate_profile_control', 'estate_profile_guide', 'estate_workspaces']);
+                'estate_changelog_control', 'estate_profile_control', 'estate_changelog', 'estate_profile_guide',
+                'estate_workspaces']);
         assert.deepEqual(find('estate_profile_guide').conditionalVisibility,
             { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On' });
         for (const name of ['estate_scope_summary', 'estate_plan_coverage_field_guide']) {
