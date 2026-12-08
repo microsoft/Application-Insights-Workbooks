@@ -25,7 +25,8 @@ describe('Defender for Cloud Estate API Security', () => {
         assert.deepEqual(view.conditionalVisibility, {
             parameterName: 'EstateFindingsView', comparison: 'isEqualTo', value: 'api'
         });
-        const tabs = view.content.items.filter(i => i.type === 12);
+        const tabs = view.content.items.filter(i =>
+            i.conditionalVisibility?.parameterName === 'EstateApiView');
         assert.deepEqual(tabs.map(i => [i.conditionalVisibility.value, i.content.loadType]), [
             ['coverage', 'lazy'], ['posture', 'lazy'], ['sensitivity', 'lazy']
         ]);

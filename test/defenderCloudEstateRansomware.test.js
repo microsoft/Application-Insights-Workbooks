@@ -25,7 +25,8 @@ describe('Defender for Cloud Estate ransomware posture', () => {
             parameterName: 'EstateFindingsView', comparison: 'isEqualTo', value: 'ransomware'
         });
         const tabs = find('findings_ransomware_tabs').content.links;
-        const panels = workspace.content.items.filter(i => i.type === 12);
+        const panels = workspace.content.items.filter(i =>
+            i.conditionalVisibility?.parameterName === 'EstateRansomwareView');
         assert.deepEqual(tabs.map(i => i.subTarget), ['tactics', 'techniques', 'recommendations']);
         assert.deepEqual(panels.map(i => [i.conditionalVisibility.value, i.content.loadType]),
             tabs.map(i => [i.subTarget, 'lazy']));

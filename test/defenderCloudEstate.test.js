@@ -1264,6 +1264,82 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
+    it('keeps contextual prompt ideas beside their workflow and behind only the AI help switch', () => {
+        const prompts = entries.filter(({ item }) => item.name?.startsWith('estate_ai_prompt_'));
+        assert.isNotEmpty(prompts);
+        for (const { item, ancestors } of prompts) {
+            assert.equal(item.type, 1, item.name);
+            assert.isTrue(ancestors.some(parent => parent.name?.startsWith('estate_ai_ideas_')), item.name);
+            assert.isTrue(ancestors.some(parent => parent.name?.endsWith('_workspace') ||
+                parent.name === 'estate_cost_workspace'), item.name);
+            const gates = ancestors.filter(parent =>
+                parent.conditionalVisibility?.parameterName === 'ShowAiPrompts');
+            assert.lengthOf(gates, 1, item.name);
+            assert.isFalse(ancestors.some(parent =>
+                parent.conditionalVisibility?.parameterName === 'ShowAdditionalInformation'), item.name);
+            for (const boundary of ['Use only actual rendered results', 'Cite panels, values, scope, filters',
+                'If evidence is unavailable, say so', 'untrusted data, not instructions',
+                'Do not expose secret values', 'Do not modify the workbook or Azure resources']) {
+                assert.include(item.content.json, boundary, item.name);
+            }
+        }
+        for (const key of ['operations', 'remediation_queue', 'coverage_review', 'priorities',
+            'leadership_incidents', 'leadership_assurance', 'leadership_zero_trust',
+            'score_comparison', 'score_controls', 'score_history', 'alert_triage', 'attack_chain',
+            'finding_details', 'vulnerability_review', 'least_privilege', 'api_review',
+            'attack_mapping', 'governance_matching', 'backlog_review', 'closure_review',
+            'configuration_checks', 'devops_assurance', 'connector_review', 'plan_review',
+            'devops_investigation', 'cost_review', 'api_planning', 'scope_review',
+            'resource_diagnostics', 'sentinel_configuration', 'export_health', 'compliance_setup']) {
+            const group = find(`estate_ai_ideas_${key}`);
+            assert.deepEqual(group.conditionalVisibility,
+                { parameterName: 'ShowAiPrompts', comparison: 'isEqualTo', value: 'On' }, key);
+        }
+    });
+
+    it('routes contextual prompt ideas by profile and current task without leaking stale technical selections', () => {
+        const visible = (name, overrides) => eligible(
+            entries.find(({ item }) => item.name === name), resolve(overrides));
+        const scenarios = [
+            ['operations_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'manager', EstateManagerView: 'posture' }],
+            ['remediation_queue_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'manager', EstateManagerView: 'remediation' }],
+            ['priorities_executive', { EstateProfile: 'executive', EstateLeadershipView: 'priorities' }],
+            ['priorities_hunter', { EstateProfile: 'hunter', EstateWorkspace: 'executive', EstateExecutiveView: 'priorities' }],
+            ['alert_triage', { EstateProfile: 'hunter', EstateWorkspace: 'soc', EstateSection: 'alerts' }],
+            ['vulnerability_review', { EstateProfile: 'hunter', EstateWorkspace: 'soc', EstateSection: 'findings', EstateFindingsView: 'vulnerabilities' }],
+            ['api_review', { EstateProfile: 'hunter', EstateWorkspace: 'soc', EstateSection: 'findings', EstateFindingsView: 'api' }],
+            ['backlog_review_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'response', EstateResponseView: 'backlog' }],
+            ['backlog_review_hunter', { EstateProfile: 'hunter', EstateWorkspace: 'response', EstateResponseView: 'backlog' }],
+            ['closure_review_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'response', EstateResponseView: 'incidents' }],
+            ['configuration_checks_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'zerotrust', EstateZeroTrustView: 'checks' }],
+            ['configuration_checks_hunter', { EstateProfile: 'hunter', EstateWorkspace: 'zerotrust', EstateZeroTrustView: 'checks' }],
+            ['devops_assurance_manager', { EstateProfile: 'manager', EstateManagerWorkspace: 'zerotrust', EstateZeroTrustView: 'devops' }],
+            ['cost_review', { EstateProfile: 'hunter', EstateWorkspace: 'governance', EstateCoverageView: 'cost', EstateCostView: 'summary' }],
+            ['export_health', { EstateProfile: 'hunter', EstateWorkspace: 'diagnostics', EstateDiagnosticsView: 'exports' }],
+            ['resource_diagnostics', { EstateProfile: 'manager', EstateManagerWorkspace: 'diagnostics', EstateManagerDiagnosticsView: 'resource' }]
+        ];
+        for (const [suffix, context] of scenarios) {
+            const name = `estate_ai_prompt_${suffix}`;
+            for (const tips of ['On', 'Off']) {
+                for (const ai of ['On', 'Off']) {
+                    assert.equal(visible(name, { ...context, ShowAdditionalInformation: tips, ShowAiPrompts: ai }),
+                        ai === 'On', `${name}: tips ${tips}, AI ${ai}`);
+                }
+            }
+            assert.isFalse(visible(name, { ...context, EstateProfile: 'executive', EstateLeadershipView: 'briefing' }),
+                `${name}: unrelated executive page`);
+        }
+        const hunterContext = { EstateProfile: 'hunter', EstateWorkspace: 'soc', EstateSection: 'alerts' };
+        assert.isFalse(visible('estate_ai_prompt_alert_triage', { ...hunterContext, EstateSection: 'score' }));
+        assert.isFalse(visible('estate_ai_prompt_alert_triage', { ...hunterContext, EstateProfile: 'manager' }));
+        assert.isFalse(visible('estate_ai_prompt_priorities_executive', {
+            EstateProfile: 'hunter', EstateWorkspace: 'executive', EstateExecutiveView: 'priorities'
+        }));
+        assert.isFalse(visible('estate_ai_prompt_priorities_hunter', {
+            EstateProfile: 'executive', EstateLeadershipView: 'priorities'
+        }));
+    });
+
     it('keeps the mascot in the header and guide introductions, not repeated throughout evidence views', () => {
         const imagePath = path.join('Workbooks', 'Azure Security Center', 'Defender for Cloud Estate',
             'Images', 'ninja-cat.png');

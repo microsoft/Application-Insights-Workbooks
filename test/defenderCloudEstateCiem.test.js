@@ -27,7 +27,8 @@ describe('Defender for Cloud Estate CIEM', () => {
         assert.deepEqual(ciem.conditionalVisibility, {
             parameterName: 'EstateFindingsView', comparison: 'isEqualTo', value: 'ciem'
         });
-        const views = ciem.content.items.filter(i => i.type === 12);
+        const views = ciem.content.items.filter(i =>
+            i.conditionalVisibility?.parameterName === 'EstateCiemView');
         assert.deepEqual(views.map(i => [i.conditionalVisibility.value, i.content.loadType]), [
             ['recommendations', 'lazy'], ['paths', 'lazy']
         ]);
