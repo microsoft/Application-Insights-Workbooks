@@ -159,11 +159,10 @@ describe('Defender for Cloud Estate regulatory compliance', () => {
         assert.include(find('estate_compliance_recommendation_history_contract').content.json, 'not remediation');
     });
 
-    it('provides view-specific Ninja Cat AI guidance without hiding evidence when tips are off', () => {
+    it('provides view-specific AI prompts without hiding evidence', () => {
         const guide = find('estate_compliance_ai_information');
-        assert.equal(guide.content.loadType, 'explicit');
         assert.deepEqual(guide.conditionalVisibility,
-            { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On' });
+            { parameterName: 'ShowAiPrompts', comparison: 'isEqualTo', value: 'On' });
         assert.deepEqual(guide.content.items.map(i => i.conditionalVisibility.value),
             ['Overview', 'Workloads', 'Detail', 'History']);
         for (const prompt of guide.content.items) {

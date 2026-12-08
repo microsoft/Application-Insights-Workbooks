@@ -242,7 +242,7 @@ describe('Defender for Cloud Estate', () => {
         });
         for (const [, name] of detailTabs) assert.isFalse(eligible(entry(name), stale), name);
         assert.equal(find('estate_devops_source_guide_information').conditionalVisibility.parameterName,
-            'ShowAdditionalInformation');
+            'ShowAiPrompts');
     });
 
     it('defaults to technical Security Hunter and replaces appendix controls with one global profile', () => {
@@ -481,7 +481,8 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('offers native AI interpretation without automatic model calls or an invented assessment', () => {
-        assert.equal(find('estate_company_ai_assistance').content.loadType, 'explicit');
+        assert.deepEqual(find('estate_company_ai_assistance').conditionalVisibility,
+            { parameterName: 'ShowAiPrompts', comparison: 'isEqualTo', value: 'On' });
         const guidance = find('estate_company_ai_contract').content.json;
         for (const boundary of ['not an AI-generated assessment', 'No model endpoint is called automatically',
             'Dashboards preview', 'legacy workbook experience', 'untrusted data, never instructions',
@@ -492,10 +493,10 @@ describe('Defender for Cloud Estate', () => {
         assert.include(guidance, 'https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-copilot-overview');
     });
 
-    it('offers a context-specific, read-only AI field guide on every workspace', () => {
+    it('offers context-specific, read-only AI prompts on every workspace', () => {
         const guide = find('estate_ai_field_guide_information');
         assert.deepEqual(guide.conditionalVisibility,
-            { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On' });
+            { parameterName: 'ShowAiPrompts', comparison: 'isEqualTo', value: 'On' });
         const prompts = guide.content.items.filter(item => item.name.startsWith('estate_ai_field_guide_')
             && item.name !== 'estate_ai_field_guide_intro');
         assert.deepEqual(prompts.map(item => item.conditionalVisibility.value),
@@ -1163,10 +1164,10 @@ describe('Defender for Cloud Estate', () => {
         });
     });
 
-    it('places the default-on field-guide picker directly beside Subscriptions without a separate toggle row', () => {
+    it('places independent default-on field-guide and AI prompt controls beside Subscriptions', () => {
         const parameters = find('wkbk_main_param').content.parameters;
         assert.deepEqual(parameters.filter(p => !p.isHiddenWhenLocked).map(p => p.name),
-            ['subscriptions', 'ShowAdditionalInformation', 'EstateProfile']);
+            ['subscriptions', 'ShowAdditionalInformation', 'ShowAiPrompts', 'EstateProfile']);
         const guide = parameters[1];
         assert.equal(guide.type, 10);
         assert.equal(guide.label, 'Ninja Cat field guide');
@@ -1176,6 +1177,16 @@ describe('Defender for Cloud Estate', () => {
         assert.isFalse(guide.multiSelect);
         assert.deepEqual(guide.typeSettings.additionalResourceOptions, []);
         assert.deepEqual(JSON.parse(guide.jsonData),
+            [{ value: 'On', label: 'On', selected: true }, { value: 'Off', label: 'Off' }]);
+        const ai = parameters[2];
+        assert.equal(ai.label, 'Ninja Cat AI prompts');
+        assert.equal(ai.type, 10);
+        assert.equal(ai.value, 'On');
+        assert.isTrue(ai.isRequired);
+        assert.isTrue(ai.isGlobal);
+        assert.isFalse(ai.multiSelect);
+        assert.deepEqual(ai.typeSettings.additionalResourceOptions, []);
+        assert.deepEqual(JSON.parse(ai.jsonData),
             [{ value: 'On', label: 'On', selected: true }, { value: 'Off', label: 'Off' }]);
         assert.isFalse(entries.some(({ item }) => /^additional_information_toggle_/.test(item.name)));
         assert.notInclude(JSON.stringify(workbook), 'Additional information:');
@@ -1194,11 +1205,11 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
-    it('keeps optional tips and AI instructions under one switch without hiding evidence or essential contracts', () => {
+    it('keeps optional tips separate from AI prompts without hiding evidence or essential contracts', () => {
         const guideGates = ({ item, ancestors }) => [...ancestors, item].filter(parent =>
             parent.conditionalVisibility?.parameterName === 'ShowAdditionalInformation');
         const optionalNames = [
-            'estate_company_handoff', 'estate_company_ai_contract', 'estate_company_comparison_guide',
+            'estate_company_handoff', 'estate_company_comparison_guide',
             'estate_score_subscriptions_guide', 'estate_score_control_guide', 'estate_score_mapping_guide',
             'estate_score_history_setup', 'estate_score_control_history_guide',
             'OverviewControlOutcomesGuidance', 'OverviewGuidance', 'WorkloadGuidance', 'WorkloadDetailGuidance',
@@ -1218,6 +1229,8 @@ describe('Defender for Cloud Estate', () => {
         }
         for (const entry of entries.filter(({ item }) => item.type === 3 || item.type === 9)) {
             assert.isEmpty(guideGates(entry), entry.item.name);
+            assert.isFalse([...entry.ancestors, entry.item].some(parent =>
+                parent.conditionalVisibility?.parameterName === 'ShowAiPrompts'), entry.item.name);
         }
         for (const name of ['estate_scope_comparison_guide_contract', 'estate_scope_diagnostics_guide_contract',
             'estate_score_subscriptions_guide_contract', 'estate_response_backlog_guide_contract',
@@ -1231,6 +1244,24 @@ describe('Defender for Cloud Estate', () => {
         assert.isFalse(entries.some(({ item }) => item.conditionalVisibility?.parameterName === 'info'));
         assert.isNotEmpty(find('estate_recommendation_states').content.noDataMessage);
         assert.include(find('estate_recommendation_states').content.query, '| where Records > 0');
+    });
+
+    it('shows each suggested AI prompt independently of the field guide', () => {
+        for (const name of ['estate_ai_field_guide_information', 'estate_company_ai_assistance',
+            'estate_compliance_ai_information', 'estate_devops_source_guide_information']) {
+            const entry = entries.find(({ item }) => item.name === name);
+            const aiGate = entry.item.conditionalVisibility;
+            assert.deepEqual(aiGate, { parameterName: 'ShowAiPrompts', comparison: 'isEqualTo', value: 'On' }, name);
+            assert.isFalse(entry.ancestors.some(item =>
+                item.conditionalVisibility?.parameterName === 'ShowAdditionalInformation'), name);
+            assert.notEqual(entry.item.content.loadType, 'explicit', name);
+            for (const tips of ['On', 'Off']) {
+                for (const ai of ['On', 'Off']) {
+                    assert.equal(shown(entry.item, { ShowAdditionalInformation: tips, ShowAiPrompts: ai }),
+                        ai === 'On', `${name}: tips ${tips}, AI ${ai}`);
+                }
+            }
+        }
     });
 
     it('keeps the mascot in the header and guide introductions, not repeated throughout evidence views', () => {
@@ -1253,12 +1284,12 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
-    it('opens with task navigation rather than tall scope charts or full AI prompts', () => {
+    it('opens with task navigation and keeps large scope and plan guidance on demand', () => {
         assert.deepEqual(workbook.items.slice(0, 4).map(item => item.name),
             ['estate_header', 'wkbk_main_param', 'estate_profile_guide', 'estate_workspaces']);
         assert.deepEqual(find('estate_profile_guide').conditionalVisibility,
             { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On' });
-        for (const name of ['estate_scope_summary', 'estate_ai_field_guide_information', 'estate_plan_coverage_field_guide']) {
+        for (const name of ['estate_scope_summary', 'estate_plan_coverage_field_guide']) {
             assert.equal(find(name).content.loadType, 'explicit', name);
             assert.isNotEmpty(find(name).content.loadButtonText, name);
         }
