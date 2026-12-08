@@ -20,6 +20,31 @@ describe('Defender for Cloud Estate', () => {
         assert.exists(entry, name);
         return entry.item;
     };
+    const resolve = (overrides = {}) => {
+        const values = {};
+        for (const p of find('wkbk_main_param').content.parameters) {
+            if (!p.criteriaData || !p.name.startsWith('EstateActive')) {
+                values[p.name] = overrides[p.name] ?? p.value;
+                continue;
+            }
+            assert.notProperty(p, 'query', p.name);
+            assert.equal(p.criteriaData.at(-1).criteriaContext.operator, 'Default', p.name);
+            const rule = p.criteriaData.map(row => row.criteriaContext).find(row =>
+                row.operator === 'Default' || (row.operator === '==' && row.rightValType === 'static' &&
+                    values[row.leftOperand] === row.rightVal));
+            if (rule.resultValType === 'param') assert.property(values, rule.resultVal);
+            values[p.name] = rule.resultValType === 'param' ? values[rule.resultVal] : rule.resultVal;
+        }
+        return values;
+    };
+    const shown = (item, values) => {
+        const condition = item.conditionalVisibility;
+        if (!condition) return true;
+        if (condition.comparison === 'isEqualTo') return values[condition.parameterName] === condition.value;
+        assert.equal(condition.comparison, 'isNotEqualTo');
+        return values[condition.parameterName] !== condition.value;
+    };
+    const eligible = (entry, values) => [...entry.ancestors, entry.item].every(item => shown(item, values));
 
     it('conforms to the workbook schema after source integration', () => {
         const schema = JSON.parse(fs.readFileSync(path.join('schema', 'workbook.json'), 'utf8'));
@@ -52,11 +77,11 @@ describe('Defender for Cloud Estate', () => {
 
     it('prioritizes SOC and assurance workspaces and loads reference panes on demand', () => {
         assert.deepEqual(find('estate_workspaces').content.links.map(link => link.subTarget),
-            ['executive', 'soc', 'response', 'zerotrust', 'governance', 'manager']);
+            ['executive', 'soc', 'response', 'zerotrust', 'governance', 'manager', 'diagnostics']);
         assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
             { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: 'cost' });
         assert.deepEqual(find('estate_governance_sections').content.links.map(link => link.subTarget),
-            ['connectors', 'devops', 'compliance', 'plans', 'settings', 'cost', 'resources']);
+            ['connectors', 'devops', 'compliance', 'plans', 'cost']);
         const links = find('estate_sections').content.links;
         assert.deepEqual(links.map(link => link.subTarget),
             ['posture', 'score', 'alerts', 'attackpath', 'findings', 'assessment']);
@@ -91,12 +116,11 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(navigation.content.links.map(link => [link.cellValue, link.subTarget]), [
             ['EstateCoverageView', 'connectors'], ['EstateCoverageView', 'devops'],
             ['EstateCoverageView', 'compliance'], ['EstateCoverageView', 'plans'],
-            ['EstateCoverageView', 'settings'], ['EstateCoverageView', 'cost'], ['EstateCoverageView', 'resources']
+            ['EstateCoverageView', 'cost']
         ]);
         for (const [name, view] of [
             ['estate_connector_inventory', 'connectors'], ['estate_devops_evidence', 'devops'],
-            ['estate_compliance', 'compliance'], ['estate_coverage', 'plans'],
-            ['estate_cspm_diagnostics', 'settings'], ['estate_hunter_resource_search', 'resources']
+            ['estate_compliance', 'compliance'], ['estate_coverage', 'plans']
         ]) {
             assert.deepEqual(find(name).conditionalVisibility,
                 { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: view }, name);
@@ -167,31 +191,6 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('routes each profile to eligible lazy workspaces and isolates stored Hunter selections', () => {
-        const parameters = find('wkbk_main_param').content.parameters;
-        const resolve = overrides => {
-            const values = {};
-            for (const p of parameters) {
-                if (!p.criteriaData || !p.name.startsWith('EstateActive')) {
-                    values[p.name] = overrides[p.name] ?? p.value;
-                    continue;
-                }
-                assert.notProperty(p, 'query', p.name);
-                assert.equal(p.criteriaData.at(-1).criteriaContext.operator, 'Default', p.name);
-                const rule = p.criteriaData.map(row => row.criteriaContext).find(row =>
-                    row.operator === 'Default' || (row.operator === '==' && row.rightValType === 'static' &&
-                        values[row.leftOperand] === row.rightVal));
-                if (rule.resultValType === 'param') assert.property(values, rule.resultVal);
-                values[p.name] = rule.resultValType === 'param' ? values[rule.resultVal] : rule.resultVal;
-            }
-            return values;
-        };
-        const shown = (item, values) => {
-            const condition = item.conditionalVisibility;
-            if (!condition) return true;
-            if (condition.comparison === 'isEqualTo') return values[condition.parameterName] === condition.value;
-            assert.equal(condition.comparison, 'isNotEqualTo');
-            return values[condition.parameterName] !== condition.value;
-        };
         const workspaceItems = workbook.items.filter(i =>
             i.conditionalVisibility?.parameterName === 'EstateActiveWorkspace');
         const hunter = { EstateWorkspace: 'executive', EstateExecutiveView: 'priorities',
@@ -206,7 +205,7 @@ describe('Defender for Cloud Estate', () => {
             assert.equal(shown(find('estate_manager_workspaces'), values), profile === 'manager');
             assert.equal(shown(find('estate_company_subscription_drilldown'), values), profile === 'hunter');
             assert.equal(shown(find('estate_company_plan_reference_gate'), values), profile === 'hunter');
-            assert.equal(shown(find('estate_scope_summary'), values), profile !== 'executive');
+            assert.notInclude(workbook.items, find('estate_scope_summary'));
             const tabs = navigation ? find(navigation).content.links : [{ subTarget: 'executive' }];
             for (const tab of tabs) {
                 if (target) assert.equal(tab.cellValue, target);
@@ -233,6 +232,68 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
+    it('isolates Diagnostics by workspace, selected subview and profile despite stored Hunter selections', () => {
+        const panes = [
+            ['estate_scope_summary', 'scope'], ['estate_hunter_resource_search', 'resources'],
+            ['estate_zt_diagnostics_view', 'resource'], ['estate_zt_sentinel_view', 'sentinel'],
+            ['estate_cspm_diagnostics', 'cspm'], ['estate_diagnostics_exports', 'exports'],
+            ['ComplianceOverTimeReadiness', 'compliance']
+        ];
+        const diagnostics = find('estate_diagnostics_workspace');
+        assert.equal(diagnostics.content.loadType, 'lazy');
+        assert.deepEqual(find('estate_diagnostics_views').content.links.map(link => link.subTarget),
+            panes.map(([, view]) => view));
+        assert.deepEqual(find('estate_manager_diagnostics_views').content.links.map(link => link.subTarget),
+            ['scope', 'resource', 'sentinel']);
+        for (const [profile, navigation] of [
+            ['hunter', 'estate_diagnostics_views'], ['manager', 'estate_manager_diagnostics_views']
+        ]) {
+            for (const link of find(navigation).content.links) {
+                const state = {
+                    EstateProfile: profile, EstateWorkspace: 'diagnostics', EstateManagerWorkspace: 'diagnostics',
+                    EstateDiagnosticsView: 'cspm', EstateCoverageView: 'settings', EstateZeroTrustView: 'diagnostics',
+                    EstateManagerDiagnosticsView: 'scope', [link.cellValue]: link.subTarget
+                };
+                const values = resolve(state);
+                assert.equal(values.EstateActiveDiagnosticsView, link.subTarget);
+                assert.equal(shown(find('estate_diagnostics_views'), values), profile === 'hunter');
+                assert.equal(shown(find('estate_manager_diagnostics_views'), values), profile === 'manager');
+                for (const [name, view] of panes) {
+                    const entry = entries.find(e => e.item.name === name);
+                    assert.include(entry.ancestors, diagnostics);
+                    assert.equal(eligible(entry, values), link.subTarget === view, `${profile}/${link.subTarget}/${name}`);
+                    assert.isFalse(eligible(entry, resolve({ ...state, EstateProfile: 'executive' })), name);
+                    assert.isFalse(eligible(entry, resolve({
+                        ...state, EstateWorkspace: 'soc', EstateManagerWorkspace: 'manager'
+                    })), name);
+                }
+            }
+        }
+        for (const { item, ancestors } of entries.filter(e => e.item.type === 3 &&
+            e.ancestors.includes(diagnostics))) {
+            assert.isTrue(ancestors.some(a => panes.some(([name]) => a.name === name)), item.name);
+            assert.isFalse(ancestors.some(a => a.conditionalVisibility?.parameterName === 'ShowAdditionalInformation'), item.name);
+        }
+        for (const [name] of panes) {
+            const pane = find(name);
+            const children = entries.filter(e => e.item === pane || e.ancestors.includes(pane));
+            const declared = find('wkbk_main_param').content.parameters.concat(
+                children.filter(e => e.item.type === 9).flatMap(e => e.item.content.parameters)
+            ).map(p => p.name);
+            const references = [...JSON.stringify(pane).matchAll(/\{([A-Za-z][A-Za-z0-9_]*)(?=[:}])/g)]
+                .map(match => match[1]);
+            references.push(...children.filter(e => e.item.conditionalVisibility)
+                .map(e => e.item.conditionalVisibility.parameterName));
+            for (const reference of new Set(references)) {
+                assert.include(declared, reference, `${name} must open without visiting another source page`);
+            }
+        }
+        assert.notInclude(find('estate_zt_views').content.links.map(link => link.subTarget), 'diagnostics');
+        assert.notInclude(find('estate_zt_views').content.links.map(link => link.subTarget), 'sentinel');
+        assert.notInclude(find('links - 3').content.links.map(link => link.subTarget), 'Readiness');
+        assert.isFalse(entries.some(e => e.item.name === 'ReadinessSelectedDetailAction'));
+    });
+
     it('keeps the manager queue globally scoped and bounds Hunter resource search', () => {
         const queue = find('estate_manager_priorities').content;
         assert.deepEqual(queue.crossComponentResources, ['{subscriptions}']);
@@ -244,7 +305,10 @@ describe('Defender for Cloud Estate', () => {
         assert.match(results.content.query, /strlen\(SearchText\) >= 3[\s\S]*\| order by Resource asc, ResourceId asc\n\| take 250$/);
         assert.deepEqual(results.conditionalVisibility,
             { parameterName: 'EstateResourceSearchInput', comparison: 'isNotEqualTo', value: '' });
-        assert.include(entries.find(e => e.item === results).ancestors.map(i => i.name), 'estate_governance_workspace');
+        assert.include(entries.find(e => e.item === results).ancestors.map(i => i.name), 'estate_diagnostics_workspace');
+        assert.equal(results.content.exportFieldName, 'ResourceId');
+        assert.equal(results.content.exportParameterName, 'EstateZtResourceId');
+        assert.equal(results.content.exportDefaultValue, '');
     });
 
     it('grounds the CISO overview in scoped inventory, reporting gaps, and current detection evidence', () => {
@@ -425,7 +489,7 @@ describe('Defender for Cloud Estate', () => {
         assert.equal(find('estate_score_control_history_load').content.loadType, 'explicit');
         const history = entries.filter(({ item, ancestors }) => item.type === 3 &&
             ancestors.some(a => a.name === 'estate_score_history'));
-        assert.lengthOf(history, 6);
+        assert.lengthOf(history, 4);
         for (const { item } of history) {
             assert.equal(item.content.queryType, 0, item.name);
             assert.deepEqual(item.content.crossComponentResources, ['{EstateScoreWorkspace}'], item.name);
@@ -438,6 +502,40 @@ describe('Defender for Cloud Estate', () => {
         assert.include(find('estate_score_export_coverage').content.query, 'ExcludedScopeOrModel = countif(not(CanonicalScope))');
         assert.include(find('estate_score_control_history').content.query, 'SecureScoreControls');
         assert.notInclude(find('estate_score_daily_history').content.query, 'SecureScoreControls');
+    });
+
+    it('loads export diagnostics independently without inheriting history page filters or unvalidated workspace IDs', () => {
+        const parameters = find('estate_diagnostics_export_source').content.parameters;
+        const source = parameters[0], validated = parameters[1];
+        assert.equal(source.name, 'EstateDiagnosticsScoreWorkspace');
+        assert.equal(source.value, '');
+        assert.deepEqual(source.crossComponentResources, ['value::all']);
+        assert.equal(validated.name, 'EstateDiagnosticsScoreWorkspaceId');
+        assert.equal(validated.value, '');
+        assert.deepEqual(validated.crossComponentResources, ['value::all']);
+        assert.include(validated.query, 'id =~ "{EstateDiagnosticsScoreWorkspace:escape}"');
+        assert.include(validated.query, 'type =~ "microsoft.operationalinsights/workspaces"');
+        assert.include(validated.query, 'WorkspaceId = iff(Matches == 1, tostring(Ids[0]), "")');
+        assert.deepEqual(find('estate_diagnostics_exports_allowed').conditionalVisibility,
+            { parameterName: validated.name, comparison: 'isNotEqualTo', value: '' });
+        assert.equal(find('estate_diagnostics_exports_load').content.loadType, 'explicit');
+        const queries = entries.filter(e => e.item.type === 3 &&
+            e.ancestors.some(a => a.name === 'estate_diagnostics_exports'));
+        assert.lengthOf(queries, 2);
+        for (const { item, ancestors } of queries) {
+            assert.include(ancestors.map(a => a.name), 'estate_diagnostics_exports_allowed');
+            assert.include(ancestors.map(a => a.name), 'estate_diagnostics_exports_load');
+            assert.deepEqual(item.content.crossComponentResources, ['{EstateDiagnosticsScoreWorkspaceId}']);
+            assert.equal(item.content.queryType, 0);
+            assert.include(item.content.query, 'SubscriptionId = tolower(SecureScoresSubscriptionId)');
+            assert.include(item.content.query, 'where SubscriptionId in~ ({subscriptions})');
+            assert.include(item.content.query, '/providers/microsoft.security/securescores/ascscore');
+            assert.include(item.content.query, 'TimeGenerated between (ago(90d) .. now())');
+            assert.equal(item.content.timeContext.durationMs, 90 * 86400000);
+            assert.notMatch(item.content.query, /EstateScoreSubscription|EstateScoreHistoryDays|_SubscriptionId|union\s+isfuzzy/);
+        }
+        assert.equal(find('estate_score_observation_quality').content.gridSettings.rowLimit, 1000);
+        assert.equal(find('ComplianceOverTimeReadiness').content.loadType, 'explicit');
     });
 
     it('deduplicates history before daily sampling and preserves unknown gaps and comparable baselines', () => {
@@ -614,7 +712,7 @@ describe('Defender for Cloud Estate', () => {
         assert.include(find('estate_company_assurance_limits').content.json, 'not a trend');
     });
 
-    it('compares accessible and selected subscriptions in one chart with opt-in diagnostics', () => {
+    it('compares accessible and selected scope in Diagnostics without a redundant show/hide toggle', () => {
         const selected = find('estate_scope_selected_count').content.parameters[0];
         assert.deepEqual(selected.crossComponentResources, ['{subscriptions}']);
         assert.include(selected.query, 'SelectedCount = count()');
@@ -628,11 +726,12 @@ describe('Defender for Cloud Estate', () => {
         assert.include(chart.query, 'pack("Scope", "Accessible in current directory", "Subscriptions", AccessibleCount)');
         assert.include(chart.query, 'pack("Scope", "Selected for this workbook", "Subscriptions", SelectedCount)');
         assert.include(chart.query, '| mv-expand ScopeCount = ScopeCounts limit 2');
-        assert.deepEqual(find('wkbk_main_param').content.parameters.find(p => p.name === 'EstateScopeDiagnostics').value, 'Off');
-        assert.deepEqual(find('estate_scope_diagnostics').conditionalVisibility,
-            { parameterName: 'EstateScopeDiagnostics', comparison: 'isEqualTo', value: 'On' });
-        assert.deepEqual(find('estate_scope_diagnostics_show').content.links.map(link => link.subTarget), ['On']);
-        assert.deepEqual(find('estate_scope_diagnostics_hide').content.links.map(link => link.subTarget), ['Off']);
+        assert.notInclude(find('wkbk_main_param').content.parameters.map(p => p.name), 'EstateScopeDiagnostics');
+        assert.isUndefined(find('estate_scope_diagnostics').conditionalVisibility);
+        assert.isFalse(entries.some(e => /^estate_scope_diagnostics_(show|hide)$/.test(e.item.name)));
+        assert.include(entries.find(e => e.item.name === 'estate_scope_comparison').ancestors.map(a => a.name),
+            'estate_diagnostics_workspace');
+        assert.equal(find('estate_scope_summary').content.loadType, 'explicit');
         const accessible = find('estate_scope_accessible_detail').content;
         const detail = find('estate_scope_selected_detail').content;
         assert.deepEqual(accessible.crossComponentResources, ['value::all']);

@@ -122,7 +122,7 @@ describe('Defender for Cloud Estate native Zero Trust checks', () => {
         }
         assert.equal(executive.content.loadType, 'lazy');
         for (const { item, ancestors } of newQueries.filter(e => e.item.content.queryType === 12)) {
-            assert.include(ancestors.map(i => i.name), 'estate_zero_trust_workspace', item.name);
+            assert.include(ancestors.map(i => i.name), 'estate_diagnostics_workspace', item.name);
             assert.isTrue(ancestors.some(i => i.content.loadType === 'explicit'), item.name);
             assert.notInclude(ancestors.map(i => i.name), 'estate_executive_workspace', item.name);
         }
