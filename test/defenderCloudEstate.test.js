@@ -313,12 +313,21 @@ describe('Defender for Cloud Estate', () => {
         assert.equal(parameters.find(p => p.name === 'EstateActiveWorkspace').value, 'executive');
         assert.equal(parameters.find(p => p.name === 'EstateExecutiveView').value, 'briefing');
         assert.equal(parameters.find(p => p.name === 'EstateReviewSubscription').value, 'All');
+        const workspaces = parameters.find(p => p.name === 'EstateLogAnalyticsWorkspaces');
+        assert.isTrue(workspaces.isGlobal);
+        assert.isFalse(workspaces.isRequired);
+        assert.isTrue(workspaces.multiSelect);
+        assert.equal(workspaces.type, 2);
+        assert.include(workspaces.query, 'selected = true');
+        assert.include(workspaces.query, '| take 100');
+        assert.deepEqual(workspaces.crossComponentResources, ['{subscriptions}']);
+        assert.include(workspaces.description, 'Clear the selection for None');
         assert.deepEqual(find('estate_company_views').content.links.map(link => link.subTarget),
             ['briefing', 'priorities', 'incidents', 'assurance', 'zerotrust']);
         const executive = entries.filter(({ ancestors }) => ancestors.some(a => a.name === 'estate_executive_workspace'));
         for (const { item } of executive.filter(({ item }) => item.type === 3)) {
             assert.deepEqual(item.content.crossComponentResources, item.content.queryType === 0 ?
-                ['{EstateExecutiveSentinelWorkspace}'] : ['{subscriptions}'], item.name);
+                ['{EstateLogAnalyticsWorkspaces}'] : ['{subscriptions}'], item.name);
         }
     });
 
@@ -618,22 +627,36 @@ describe('Defender for Cloud Estate', () => {
         })));
     });
 
-    it('keeps executive incident and MTTR evidence opt-in with independent workspace validation', () => {
+    it('uses the global workspace scope for executive incidents and keeps evidence opt-in', () => {
         const source = find('estate_company_incident_source').content.parameters;
-        assert.deepEqual(source[0].crossComponentResources, ['{subscriptions}']);
-        assert.equal(source[1].value, 'dfc');
-        const validation = find('estate_company_incident_scope_validation').content.parameters[0];
-        assert.include(validation.query, 'id =~ "{EstateExecutiveSentinelWorkspace:escape}"');
-        assert.deepEqual(validation.crossComponentResources, ['{subscriptions}']);
+        assert.equal(source.length, 1);
+        assert.equal(source[0].name, 'EstateExecutiveIncidentCohort');
+        assert.isFalse(entries.some(({ item }) => item.name === 'estate_company_incident_scope_validation'));
+        const noWorkspace = entries.find(({ item }) => item.name === 'estate_company_incident_scope_prompt');
+        assert.deepEqual(noWorkspace.item.conditionalVisibility,
+            { parameterName: 'EstateLogAnalyticsWorkspaces', comparison: 'isEqualTo', value: '' });
+        const selected = entries.find(({ item }) => item.name === 'estate_company_incident_selected');
+        assert.deepEqual(selected.item.conditionalVisibility,
+            { parameterName: 'EstateLogAnalyticsWorkspaces', comparison: 'isNotEqualTo', value: '' });
+        const noWorkspaceContext = {
+            EstateActiveWorkspace: 'executive', EstateActiveExecutiveView: 'incidents',
+            EstateLogAnalyticsWorkspaces: ''
+        };
+        const selectedWorkspaceContext = {
+            EstateActiveWorkspace: 'executive', EstateActiveExecutiveView: 'incidents',
+            EstateLogAnalyticsWorkspaces: '/workspaces/one'
+        };
+        assert.isTrue(eligible(noWorkspace, noWorkspaceContext));
+        assert.isFalse(eligible(selected, noWorkspaceContext));
+        assert.isFalse(eligible(noWorkspace, selectedWorkspaceContext));
+        assert.isTrue(eligible(selected, selectedWorkspaceContext));
         assert.deepEqual(find('estate_company_incidents').conditionalVisibility,
             { parameterName: 'EstateActiveExecutiveView', comparison: 'isEqualTo', value: 'incidents' });
-        assert.equal(find('estate_company_incident_selected').conditionalVisibility.parameterName,
-            'EstateExecutiveIncidentAllowed');
         assert.equal(find('estate_company_incident_load').content.loadType, 'explicit');
         for (const name of ['estate_company_incident_metrics', 'estate_company_current_incidents']) {
             const content = find(name).content;
             assert.equal(content.queryType, 0);
-            assert.deepEqual(content.crossComponentResources, ['{EstateExecutiveSentinelWorkspace}']);
+            assert.deepEqual(content.crossComponentResources, ['{EstateLogAnalyticsWorkspaces}']);
             assert.equal(content.timeContext.durationMs, 90 * 86400000);
             assert.include(content.query, 'arg_max(TimeGenerated, *) by TenantId, IncidentName');
             assert.include(content.query, 'set_has_element(Products, "Azure Security Center")');
@@ -887,22 +910,26 @@ describe('Defender for Cloud Estate', () => {
         assert.include(chart.noDataMessage, 'not a healthy-state assertion');
     });
 
-    it('separates alert age from opt-in incident closure metrics and validates workspace scope', () => {
+    it('separates alert age from opt-in incident closure metrics using the shared workspace scope', () => {
         assert.include(find('estate_response_alert_age').content.query, 'Unknown / invalid timestamp');
         assert.include(find('estate_response_alert_age').content.query, 'GeneratedUtc <= now()');
         assert.include(find('estate_response_oldest_alerts').content.query, '| take 100');
         const source = find('estate_response_source').content.parameters;
         assert.equal(source.find(p => p.name === 'EstateIncidentCohort').value, 'dfc');
-        assert.deepEqual(source[0].crossComponentResources, ['{subscriptions}']);
-        const validation = find('estate_response_scope_validation').content.parameters[0];
-        assert.include(validation.query, 'id =~ "{EstateSentinelWorkspace:escape}"');
-        assert.deepEqual(validation.crossComponentResources, ['{subscriptions}']);
-        assert.equal(find('estate_response_workspace_selected').conditionalVisibility.parameterName,
-            'EstateResponseWorkspaceAllowed');
+        assert.equal(source.length, 1);
+        assert.isFalse(entries.some(({ item }) => item.name === 'estate_response_scope_validation'));
+        assert.deepEqual(find('estate_response_scope_prompt').conditionalVisibility,
+            { parameterName: 'EstateLogAnalyticsWorkspaces', comparison: 'isEqualTo', value: '' });
+        assert.deepEqual(find('estate_response_workspace_selected').conditionalVisibility,
+            { parameterName: 'EstateLogAnalyticsWorkspaces', comparison: 'isNotEqualTo', value: '' });
+        for (const name of ['estate_response_cohort_coverage', 'estate_response_closure_metrics',
+            'estate_response_incident_backlog', 'estate_response_closed_incidents']) {
+            assert.deepEqual(find(name).content.crossComponentResources, ['{EstateLogAnalyticsWorkspaces}'], name);
+        }
         assert.equal(find('estate_response_load_metrics').content.loadType, 'explicit');
         const metrics = find('estate_response_closure_metrics').content;
         assert.equal(metrics.queryType, 0);
-        assert.deepEqual(metrics.crossComponentResources, ['{EstateSentinelWorkspace}']);
+        assert.deepEqual(metrics.crossComponentResources, ['{EstateLogAnalyticsWorkspaces}']);
         assert.isBelow(metrics.query.indexOf('arg_max(TimeGenerated, *) by TenantId, IncidentName'),
             metrics.query.indexOf('ClosedTime between (ago(30d) .. now())'));
         assert.include(metrics.query, 'ClosedTime >= CreatedTime and ClosedTime <= now()');
@@ -1407,7 +1434,7 @@ describe('Defender for Cloud Estate', () => {
     it('renders only On/Off or profile names in the header controls', () => {
         const parameters = find('wkbk_main_param').content.parameters;
         assert.deepEqual(parameters.filter(p => !p.isHiddenWhenLocked).map(p => p.name),
-            ['subscriptions']);
+            ['subscriptions', 'EstateLogAnalyticsWorkspaces']);
         const toggle = [['On', 'On'], ['Off', 'Off']];
         for (const [control, title, parameter, defaultValue, choices] of [
             ['field_guide', 'Ninja Cat field guide', 'ShowAdditionalInformation', 'On', toggle],

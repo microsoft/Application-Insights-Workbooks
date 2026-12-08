@@ -39,6 +39,26 @@
             "description": "Applies to every workspace, including cost inventory. All follows the accessible portal subscription scope. Cross-tenant subscriptions require supported Azure Lighthouse delegation and must be available in this picker; ownership or guest access alone does not federate directories. For one-tenant reporting, select only that tenant's subscriptions. Verify reported tenant IDs in Diagnostics > Subscription scope."
           },
           {
+            "id": "967d238c-4577-4a3d-bb94-c2ca6ed0a1ed",
+            "version": "KqlParameterItem/1.0",
+            "name": "EstateLogAnalyticsWorkspaces",
+            "label": "Log Analytics workspaces",
+            "type": 2,
+            "isRequired": false,
+            "multiSelect": true,
+            "isGlobal": true,
+            "query": "resources\n| where type =~ \"microsoft.operationalinsights/workspaces\"\n| project value = id, label = strcat(name, \" · \", subscriptionId), selected = true\n| order by label asc\n| take 100",
+            "queryType": 1,
+            "resourceType": "microsoft.resourcegraph/resources",
+            "crossComponentResources": [
+              "{subscriptions}"
+            ],
+            "typeSettings": {
+              "additionalResourceOptions": []
+            },
+            "description": "All discovered workspaces are selected by default. Clear the selection for None, or select one or several. The list is limited to 100 workspaces by the Azure Monitor cross-workspace query limit and follows the global Subscriptions selection. Applies only to incident and response-performance logs; it does not change Defender resource scope or grant Logs access."
+          },
+          {
             "id": "00ce349b-a79e-49bc-8cb2-72d4bdfdcfbf",
             "version": "KqlParameterItem/1.0",
             "name": "ShowAdditionalInformation",
@@ -3354,23 +3374,6 @@
                     "style": "above",
                     "parameters": [
                       {
-                        "id": "67a6f608-6682-411b-8038-dca06b1ed98f",
-                        "version": "KqlParameterItem/1.0",
-                        "name": "EstateExecutiveSentinelWorkspace",
-                        "label": "Executive incident workspace (separate data scope)",
-                        "type": 2,
-                        "isRequired": true,
-                        "query": "resources\n| where type =~ \"microsoft.operationalinsights/workspaces\"\n| project value = id, label = strcat(name, \" · \", subscriptionId)\n| order by label asc",
-                        "queryType": 1,
-                        "resourceType": "microsoft.resourcegraph/resources",
-                        "crossComponentResources": [
-                          "{subscriptions}"
-                        ],
-                        "typeSettings": {
-                          "additionalResourceOptions": []
-                        }
-                      },
-                      {
                         "id": "d44eb16d-4183-4f3f-bb0b-d6a6e29bc18b",
                         "version": "KqlParameterItem/1.0",
                         "name": "EstateExecutiveIncidentCohort",
@@ -3387,47 +3390,24 @@
                   }
                 },
                 {
-                  "type": 9,
-                  "name": "estate_company_incident_scope_validation",
-                  "content": {
-                    "version": "KqlParameterItem/1.0",
-                    "parameters": [
-                      {
-                        "id": "7efce229-04d6-4ad0-91a6-f49d8d40645b",
-                        "version": "KqlParameterItem/1.0",
-                        "name": "EstateExecutiveIncidentAllowed",
-                        "label": "Executive workspace in selected subscription scope",
-                        "type": 1,
-                        "isHiddenWhenLocked": true,
-                        "query": "resources\n| where type =~ \"microsoft.operationalinsights/workspaces\"\n| where id =~ \"{EstateExecutiveSentinelWorkspace:escape}\"\n| summarize Matches = count()\n| project Allowed = iff(Matches == 1, \"true\", \"false\")",
-                        "queryType": 1,
-                        "resourceType": "microsoft.resourcegraph/resources",
-                        "crossComponentResources": [
-                          "{subscriptions}"
-                        ]
-                      }
-                    ]
-                  }
-                },
-                {
                   "type": 1,
                   "name": "estate_company_incident_scope_prompt",
                   "content": {
-                    "json": "Select an accessible workspace in the current subscription scope. Incident queries stay hidden until membership validates. Workspace discovery does not prove Sentinel or the SecurityIncident table is available."
+                    "json": "No Log Analytics workspaces selected. Choose All or one or more workspaces in the global selector to enable these panels. Defender resource reporting is unaffected."
                   },
                   "conditionalVisibility": {
-                    "parameterName": "EstateExecutiveIncidentAllowed",
+                    "parameterName": "EstateLogAnalyticsWorkspaces",
                     "comparison": "isEqualTo",
-                    "value": "false"
+                    "value": ""
                   }
                 },
                 {
                   "type": 12,
                   "name": "estate_company_incident_selected",
                   "conditionalVisibility": {
-                    "parameterName": "EstateExecutiveIncidentAllowed",
-                    "comparison": "isEqualTo",
-                    "value": "true"
+                    "parameterName": "EstateLogAnalyticsWorkspaces",
+                    "comparison": "isNotEqualTo",
+                    "value": ""
                   },
                   "content": {
                     "version": "NotebookGroup/1.0",
@@ -3437,7 +3417,7 @@
                         "type": 1,
                         "name": "estate_company_incident_scope_label",
                         "content": {
-                          "json": "**Incident workspace:** `{EstateExecutiveSentinelWorkspace}` · **cohort:** `{EstateExecutiveIncidentCohort}` · retained updates: 90 days · closure window: 30 days. This selection is independent of the Response performance workspace selector. Verify the resource ID after changing global subscriptions."
+                          "json": "**Log Analytics workspaces:** `{EstateLogAnalyticsWorkspaces:label}` · **cohort:** `{EstateExecutiveIncidentCohort}` · retained updates: 90 days · closure window: 30 days. This shared selection follows global subscription scope. Missing tables, permissions, or query errors are not zero incidents."
                         }
                       },
                       {
@@ -3455,13 +3435,13 @@
                               "customWidth": "100",
                               "content": {
                                 "version": "KqlItem/1.0",
-                                "title": "Observed incidents and closure proxy - separate workspace scope",
+                                "title": "Observed incidents and closure proxy - selected workspace scope",
                                 "query": "SecurityIncident\n| where TimeGenerated between (ago(90d) .. now())\n| where isnotempty(IncidentName)\n| summarize arg_max(TimeGenerated, *) by TenantId, IncidentName\n| extend Products = todynamic(AdditionalData.alertProductNames)\n| where \"{EstateExecutiveIncidentCohort:escape}\" == \"all\"\n    or set_has_element(Products, \"Azure Security Center\")\n    or set_has_element(Products, \"Microsoft Defender for Cloud\")\n| extend ValidClosure = isnotnull(CreatedTime) and isnotnull(ClosedTime) and ClosedTime >= CreatedTime and ClosedTime <= now(),\n    IsOpen = Status in~ (\"New\", \"Active\"),\n    OwnerAssigned = isnotempty(tostring(Owner.objectId)) or isnotempty(tostring(Owner.userPrincipalName))\n| extend ClosureHours = iff(ValidClosure, (ClosedTime - CreatedTime) / 1h, real(null)),\n    InClosureWindow = Status =~ \"Closed\" and ClosedTime between (ago(30d) .. now())\n| summarize ObservedIncidents = count(), OpenIncidents = countif(IsOpen),\n    HighCriticalOpen = countif(IsOpen and Severity in~ (\"High\", \"Critical\")), UnassignedOpen = countif(IsOpen and not(OwnerAssigned)),\n    ValidClosureSamples = countif(InClosureWindow and ValidClosure),\n    InvalidClosedTimestamps = countif(Status =~ \"Closed\" and not(ValidClosure)),\n    MeanClosureHours = avgif(ClosureHours, InClosureWindow and ValidClosure),\n    MedianClosureHours = percentile(iff(InClosureWindow and ValidClosure, ClosureHours, real(null)), 50),\n    P90ClosureHours = percentile(iff(InClosureWindow and ValidClosure, ClosureHours, real(null)), 90),\n    LatestObservedUpdateUtc = max(TimeGenerated)\n| extend IncidentEvidence = iff(ObservedIncidents > 0, \"Latest observed cohort - retained 90-day history\", \"Unavailable - no matching incident records\"),\n    MetricState = iff(ValidClosureSamples > 0, \"Measured closure-time proxy\", \"Unavailable - no valid closure samples\"),\n    MeanClosureHours = iff(ValidClosureSamples > 0, round(MeanClosureHours, 2), real(null)),\n    MedianClosureHours = iff(ValidClosureSamples > 0, round(MedianClosureHours, 2), real(null)),\n    P90ClosureHours = iff(ValidClosureSamples > 0, round(P90ClosureHours, 2), real(null))",
                                 "size": 0,
                                 "queryType": 0,
                                 "resourceType": "microsoft.operationalinsights/workspaces",
                                 "crossComponentResources": [
-                                  "{EstateExecutiveSentinelWorkspace}"
+                                  "{EstateLogAnalyticsWorkspaces}"
                                 ],
                                 "visualization": "table",
                                 "gridSettings": {
@@ -3535,7 +3515,7 @@
                                 "queryType": 0,
                                 "resourceType": "microsoft.operationalinsights/workspaces",
                                 "crossComponentResources": [
-                                  "{EstateExecutiveSentinelWorkspace}"
+                                  "{EstateLogAnalyticsWorkspaces}"
                                 ],
                                 "visualization": "table",
                                 "gridSettings": {
@@ -12504,23 +12484,6 @@
                     "style": "above",
                     "parameters": [
                       {
-                        "id": "fd0baf66-7276-4d61-b38c-7b8711d2eac3",
-                        "version": "KqlParameterItem/1.0",
-                        "name": "EstateSentinelWorkspace",
-                        "label": "Sentinel workspace (separate incident-data scope)",
-                        "type": 2,
-                        "isRequired": true,
-                        "query": "resources\n| where type =~ \"microsoft.operationalinsights/workspaces\"\n| project value = id, label = strcat(name, \" · \", subscriptionId)\n| order by label asc",
-                        "queryType": 1,
-                        "resourceType": "microsoft.resourcegraph/resources",
-                        "crossComponentResources": [
-                          "{subscriptions}"
-                        ],
-                        "typeSettings": {
-                          "additionalResourceOptions": []
-                        }
-                      },
-                      {
                         "id": "b0dcd235-f2a6-42f2-9055-884f72e8cde6",
                         "version": "KqlParameterItem/1.0",
                         "name": "EstateIncidentCohort",
@@ -12537,47 +12500,24 @@
                   }
                 },
                 {
-                  "type": 9,
-                  "name": "estate_response_scope_validation",
-                  "content": {
-                    "version": "KqlParameterItem/1.0",
-                    "parameters": [
-                      {
-                        "id": "ef975db3-7202-4793-ab7b-b73c6e14a102",
-                        "version": "KqlParameterItem/1.0",
-                        "name": "EstateResponseWorkspaceAllowed",
-                        "label": "Workspace present in selected subscription scope",
-                        "type": 1,
-                        "isHiddenWhenLocked": true,
-                        "query": "resources\n| where type =~ \"microsoft.operationalinsights/workspaces\"\n| where id =~ \"{EstateSentinelWorkspace:escape}\"\n| summarize Matches = count()\n| project Allowed = iff(Matches == 1, \"true\", \"false\")",
-                        "queryType": 1,
-                        "resourceType": "microsoft.resourcegraph/resources",
-                        "crossComponentResources": [
-                          "{subscriptions}"
-                        ]
-                      }
-                    ]
-                  }
-                },
-                {
                   "type": 1,
                   "name": "estate_response_scope_prompt",
                   "conditionalVisibility": {
-                    "parameterName": "EstateResponseWorkspaceAllowed",
+                    "parameterName": "EstateLogAnalyticsWorkspaces",
                     "comparison": "isEqualTo",
-                    "value": "false"
+                    "value": ""
                   },
                   "content": {
-                    "json": "Select an accessible workspace in the current subscription scope. The previous workspace may have left the scope; incident queries are hidden until the selection validates."
+                    "json": "No Log Analytics workspaces selected. Choose All or one or more workspaces in the global selector to enable these panels. Defender resource reporting is unaffected."
                   }
                 },
                 {
                   "type": 12,
                   "name": "estate_response_workspace_selected",
                   "conditionalVisibility": {
-                    "parameterName": "EstateResponseWorkspaceAllowed",
-                    "comparison": "isEqualTo",
-                    "value": "true"
+                    "parameterName": "EstateLogAnalyticsWorkspaces",
+                    "comparison": "isNotEqualTo",
+                    "value": ""
                   },
                   "content": {
                     "version": "NotebookGroup/1.0",
@@ -12587,7 +12527,7 @@
                         "type": 1,
                         "name": "estate_response_scope_label",
                         "content": {
-                          "json": "**Incident scope:** `{EstateSentinelWorkspace}` · **cohort:** `{EstateIncidentCohort}` · history: 90 days · closure window: 30 days. Re-select the workspace after changing global subscriptions; verify the selected resource ID before loading. Workspace discovery does not prove Sentinel is enabled. Query/table/access errors must be resolved, never interpreted as a zero."
+                          "json": "**Log Analytics workspaces:** `{EstateLogAnalyticsWorkspaces:label}` · **cohort:** `{EstateIncidentCohort}` · history: 90 days · closure window: 30 days. This shared selection follows global subscription scope. Workspace discovery does not prove Sentinel is enabled; missing tables, permissions, or query errors are not zero incidents."
                         }
                       },
                       {
@@ -12611,7 +12551,7 @@
                                 "queryType": 0,
                                 "resourceType": "microsoft.operationalinsights/workspaces",
                                 "crossComponentResources": [
-                                  "{EstateSentinelWorkspace}"
+                                  "{EstateLogAnalyticsWorkspaces}"
                                 ],
                                 "visualization": "table",
                                 "gridSettings": {
@@ -12661,7 +12601,7 @@
                                 "queryType": 0,
                                 "resourceType": "microsoft.operationalinsights/workspaces",
                                 "crossComponentResources": [
-                                  "{EstateSentinelWorkspace}"
+                                  "{EstateLogAnalyticsWorkspaces}"
                                 ],
                                 "visualization": "table",
                                 "gridSettings": {
@@ -12720,7 +12660,7 @@
                                 "queryType": 0,
                                 "resourceType": "microsoft.operationalinsights/workspaces",
                                 "crossComponentResources": [
-                                  "{EstateSentinelWorkspace}"
+                                  "{EstateLogAnalyticsWorkspaces}"
                                 ],
                                 "visualization": "table",
                                 "gridSettings": {
@@ -12767,7 +12707,7 @@
                                 "queryType": 0,
                                 "resourceType": "microsoft.operationalinsights/workspaces",
                                 "crossComponentResources": [
-                                  "{EstateSentinelWorkspace}"
+                                  "{EstateLogAnalyticsWorkspaces}"
                                 ],
                                 "visualization": "table",
                                 "gridSettings": {
