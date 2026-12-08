@@ -109,6 +109,18 @@ describe('Defender for Cloud Estate vulnerability source integration', () => {
             assert.match(query(name), /\| take 250/);
             assert.equal(find(name).content.gridSettings.rowLimit, 250);
         }
+        for (const name of ['findings_vulnerability_machine_details',
+            'findings_vulnerability_container_details', 'findings_vulnerability_runtime_details']) {
+            const details = query(name);
+            assert.include(details, 'Severity = iff(isempty(InlineSeverity), "Unknown", InlineSeverity)');
+            assert.include(details, 'Cve.Description');
+            assert.include(details, 'Cve.Remediation');
+            assert.include(details, 'Description, Remediation, CveImpact');
+            assert.notInclude(details, 'CveSummary');
+            assert.notInclude(details, 'CveRemediation');
+            assert.notInclude(details, 'microsoft.security/cvedetails');
+            assert.notMatch(details, /\|\s*join\b/i);
+        }
         const coverage = query('findings_vulnerability_cve_coverage');
         for (const field of ['MissingOrUnrecognizedCveLists', 'EmptyCveLists', 'ArraysOver50']) {
             assert.include(coverage, field);

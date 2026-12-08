@@ -2,7 +2,7 @@ const assert = require('chai').assert;
 const fs = require('fs');
 const path = require('path');
 
-describe('Defender for Cloud Estate ransomware posture', () => {
+describe('Defender for Cloud Estate ATT&CK-mapped assessments', () => {
     const root = path.join('Workbooks', 'Azure Security Center');
     const load = (...parts) => JSON.parse(fs.readFileSync(path.join(root, ...parts), 'utf8'));
     const flatten = items => items.flatMap(item => [item, ...flatten(item.content?.items || [])]);
@@ -25,11 +25,15 @@ describe('Defender for Cloud Estate ransomware posture', () => {
             parameterName: 'EstateFindingsView', comparison: 'isEqualTo', value: 'ransomware'
         });
         const tabs = find('findings_ransomware_tabs').content.links;
+        assert.equal(find('estate_findings_view_tabs').content.links.find(i =>
+            i.subTarget === 'ransomware').linkLabel, 'ATT&CK mappings');
         const panels = workspace.content.items.filter(i =>
             i.conditionalVisibility?.parameterName === 'EstateRansomwareView');
         assert.deepEqual(tabs.map(i => i.subTarget), ['tactics', 'techniques', 'recommendations']);
         assert.deepEqual(panels.map(i => [i.conditionalVisibility.value, i.content.loadType]),
             tabs.map(i => [i.subTarget, 'lazy']));
+        assert.include(find('findings_ransomware_intro').content.json, 'not a validated ransomware-specific');
+        assert.include(find('estate_manager_ransomware_posture').content.title, 'ATT&CK-mapped');
         assert.include(find('estate_manager_remediation').content.items.map(i => i.name), 'estate_manager_ransomware_posture');
     });
 
