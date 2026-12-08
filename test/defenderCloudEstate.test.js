@@ -500,6 +500,9 @@ describe('Defender for Cloud Estate', () => {
         assert.include(alerts.query, 'coalesce(tostring(properties.Status), tostring(properties.status)) =~ "Active"');
         assert.include(alerts.query, 'GeneratedUtc <= now()');
         assert.include(alerts.query, 'iff(ValidTime, round((now() - GeneratedUtc) / 1h, 1), real(null))');
+        assert.include(alerts.query, 'TimestampState = iff(ValidTime, "", "Unknown / invalid timestamp")');
+        assert.deepEqual(alerts.gridSettings.labelSettings.find(column => column.columnId === 'TimestampState'),
+            { columnId: 'TimestampState', label: 'Timestamp issue' });
         assert.include(alerts.query, 'ReportedUrl startswith "https://"');
         assert.include(alerts.query, '| take 10');
         assert.include(alerts.title, 'not confirmed incidents');
