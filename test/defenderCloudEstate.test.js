@@ -79,7 +79,7 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_workspaces').content.links.map(link => link.subTarget),
             ['executive', 'soc', 'response', 'zerotrust', 'governance', 'manager', 'diagnostics']);
         assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
-            { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: 'cost' });
+            { parameterName: 'EstateActiveCoverageView', comparison: 'isEqualTo', value: 'cost' });
         assert.deepEqual(find('estate_governance_sections').content.links.map(link => link.subTarget),
             ['connectors', 'devops', 'compliance', 'plans', 'cost']);
         const links = find('estate_sections').content.links;
@@ -107,12 +107,13 @@ describe('Defender for Cloud Estate', () => {
         assert.isFalse(entries.some(({ item }) => item.conditionalVisibility?.parameterName === 'tab'));
     });
 
-    it('uses one live assurance tab strip to select each view directly', () => {
+    it('uses one Hunter assurance tab strip with profile-aware effective selection', () => {
         const parameters = find('wkbk_main_param').content.parameters;
         assert.notInclude(parameters.map(parameter => parameter.name), 'EstateVisibleCoverageView');
         assert.notInclude(parameters.map(parameter => parameter.name), 'EstateVisibleCostView');
         const navigation = find('estate_governance_sections');
-        assert.isUndefined(navigation.conditionalVisibility);
+        assert.deepEqual(navigation.conditionalVisibility,
+            { parameterName: 'EstateProfile', comparison: 'isEqualTo', value: 'hunter' });
         assert.deepEqual(navigation.content.links.map(link => [link.cellValue, link.subTarget]), [
             ['EstateCoverageView', 'connectors'], ['EstateCoverageView', 'devops'],
             ['EstateCoverageView', 'compliance'], ['EstateCoverageView', 'plans'],
@@ -123,10 +124,10 @@ describe('Defender for Cloud Estate', () => {
             ['estate_compliance', 'compliance'], ['estate_coverage', 'plans']
         ]) {
             assert.deepEqual(find(name).conditionalVisibility,
-                { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: view }, name);
+                { parameterName: 'EstateActiveCoverageView', comparison: 'isEqualTo', value: view }, name);
         }
         assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
-            { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: 'cost' });
+            { parameterName: 'EstateActiveCoverageView', comparison: 'isEqualTo', value: 'cost' });
         assert.equal(find('estate_cost_workspace').content.loadType, 'explicit');
     });
 
@@ -137,16 +138,35 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(scope.conditionalVisibility,
             { parameterName: 'EstateActiveWorkspace', comparison: 'isEqualTo', value: 'governance' });
         assert.deepEqual(cost.item.conditionalVisibility,
-            { parameterName: 'EstateCoverageView', comparison: 'isEqualTo', value: 'cost' });
+            { parameterName: 'EstateActiveCoverageView', comparison: 'isEqualTo', value: 'cost' });
         for (const workspace of ['executive', 'score', 'soc', 'response', 'zerotrust', 'governance']) {
             for (const view of ['connectors', 'devops', 'compliance', 'plans', 'settings', 'cost']) {
-                const values = { EstateActiveWorkspace: workspace, EstateCoverageView: view };
+                const values = { EstateActiveWorkspace: workspace, EstateActiveCoverageView: view };
                 const visible = [scope, cost.item].every(item =>
                     values[item.conditionalVisibility.parameterName] === item.conditionalVisibility.value);
                 assert.equal(visible, workspace === 'governance' && view === 'cost', `${workspace}/${view}`);
             }
         }
         assert.equal(cost.item.content.loadType, 'explicit');
+    });
+
+    it('opens full compliance for Manager without inheriting Hunter-only Assurance panels', () => {
+        assert.include(find('estate_manager_workspaces').content.links.map(l => l.subTarget), 'governance');
+        for (const hunterTab of ['connectors', 'devops', 'compliance', 'plans', 'cost']) {
+            for (const profile of ['manager', 'executive']) {
+                const values = resolve({
+                    EstateProfile: profile, EstateWorkspace: 'governance',
+                    EstateManagerWorkspace: 'governance', EstateCoverageView: hunterTab
+                });
+                assert.equal(values.EstateActiveCoverageView, profile === 'manager' ? 'compliance' : 'none');
+                for (const name of ['estate_compliance', 'estate_connector_inventory', 'estate_coverage',
+                    'estate_devops_evidence', 'estate_cost_workspace']) {
+                    const entry = entries.find(e => e.item.name === name);
+                    assert.equal(eligible(entry, values), profile === 'manager' && name === 'estate_compliance',
+                        `${profile}/${hunterTab}/${name}`);
+                }
+            }
+        }
     });
 
     it('defaults to technical Security Hunter and replaces appendix controls with one global profile', () => {
@@ -244,7 +264,7 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_diagnostics_views').content.links.map(link => link.subTarget),
             panes.map(([, view]) => view));
         assert.deepEqual(find('estate_manager_diagnostics_views').content.links.map(link => link.subTarget),
-            ['scope', 'resource', 'sentinel']);
+            ['scope', 'resource', 'sentinel', 'compliance']);
         for (const [profile, navigation] of [
             ['hunter', 'estate_diagnostics_views'], ['manager', 'estate_manager_diagnostics_views']
         ]) {
