@@ -250,14 +250,7 @@ describe('Defender for Cloud Estate', () => {
         const profile = parameters.find(p => p.name === 'EstateProfile');
         assert.isTrue(profile.isGlobal);
         assert.isTrue(profile.isRequired);
-        assert.isFalse(profile.multiSelect);
-        assert.equal(profile.type, 10);
-        assert.equal(profile.label, 'Profile View');
         assert.equal(profile.value, 'hunter');
-        assert.deepEqual(JSON.parse(profile.jsonData), [
-            { value: 'manager', label: 'Security Manager' }, { value: 'executive', label: 'Executive' },
-            { value: 'hunter', label: 'Security Hunter', selected: true }
-        ]);
         assert.notMatch(JSON.stringify(workbook), /EstateAppendix|estate_appendix_|Show executive appendix/i);
         assert.equal(parameters.find(p => p.name === 'EstateWorkspace').value, 'soc');
         assert.equal(parameters.find(p => p.name === 'EstateExecutiveView').value, 'briefing');
@@ -1164,32 +1157,31 @@ describe('Defender for Cloud Estate', () => {
         });
     });
 
-    it('places independent default-on field-guide and AI prompt controls beside Subscriptions', () => {
+    it('renders only On/Off or profile names in the three header controls', () => {
         const parameters = find('wkbk_main_param').content.parameters;
         assert.deepEqual(parameters.filter(p => !p.isHiddenWhenLocked).map(p => p.name),
-            ['subscriptions', 'ShowAdditionalInformation', 'ShowAiPrompts', 'EstateProfile']);
-        const guide = parameters[1];
-        assert.equal(guide.type, 10);
-        assert.equal(guide.label, 'Ninja Cat field guide');
-        assert.equal(guide.value, 'On');
-        assert.isTrue(guide.isRequired);
-        assert.isTrue(guide.isGlobal);
-        assert.isFalse(guide.multiSelect);
-        assert.deepEqual(guide.typeSettings.additionalResourceOptions, []);
-        assert.deepEqual(JSON.parse(guide.jsonData),
-            [{ value: 'On', label: 'On', selected: true }, { value: 'Off', label: 'Off' }]);
-        const ai = parameters[2];
-        assert.equal(ai.label, 'Ninja Cat AI prompts');
-        assert.equal(ai.type, 10);
-        assert.equal(ai.value, 'On');
-        assert.isTrue(ai.isRequired);
-        assert.isTrue(ai.isGlobal);
-        assert.isFalse(ai.multiSelect);
-        assert.deepEqual(ai.typeSettings.additionalResourceOptions, []);
-        assert.deepEqual(JSON.parse(ai.jsonData),
-            [{ value: 'On', label: 'On', selected: true }, { value: 'Off', label: 'Off' }]);
-        assert.isFalse(entries.some(({ item }) => /^additional_information_toggle_/.test(item.name)));
-        assert.notInclude(JSON.stringify(workbook), 'Additional information:');
+            ['subscriptions']);
+        const toggle = [['On', 'On'], ['Off', 'Off']];
+        for (const [control, title, parameter, defaultValue, choices] of [
+            ['field_guide', 'Ninja Cat field guide', 'ShowAdditionalInformation', 'On', toggle],
+            ['ai_prompts', 'Ninja Cat AI prompts', 'ShowAiPrompts', 'On', toggle],
+            ['profile', 'Profile View', 'EstateProfile', 'hunter',
+                [['Security Manager', 'manager'], ['Executive', 'executive'], ['Security Hunter', 'hunter']]]
+        ]) {
+            const state = parameters.find(p => p.name === parameter);
+            assert.isTrue(state.isGlobal, parameter);
+            assert.isTrue(state.isHiddenWhenLocked, parameter);
+            assert.equal(state.value, defaultValue, parameter);
+            const group = find(`estate_${control}_control`);
+            assert.equal(group.content.title, title);
+            assert.lengthOf(group.content.items, 1);
+            const tabs = group.content.items[0];
+            assert.equal(tabs.type, 11);
+            assert.equal(tabs.content.style, 'tabs');
+            assert.deepEqual(tabs.content.links.map(link =>
+                [link.linkLabel, link.subTarget, link.linkTarget, link.cellValue]),
+            choices.map(([label, value]) => [label, value, 'parameter', parameter]), control);
+        }
     });
 
     it('marks each scalar required static choice default in its JSON options', () => {
@@ -1361,8 +1353,9 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('opens with task navigation and keeps large scope and plan guidance on demand', () => {
-        assert.deepEqual(workbook.items.slice(0, 4).map(item => item.name),
-            ['estate_header', 'wkbk_main_param', 'estate_profile_guide', 'estate_workspaces']);
+        assert.deepEqual(workbook.items.slice(0, 7).map(item => item.name),
+            ['estate_header', 'wkbk_main_param', 'estate_field_guide_control', 'estate_ai_prompts_control',
+                'estate_profile_control', 'estate_profile_guide', 'estate_workspaces']);
         assert.deepEqual(find('estate_profile_guide').conditionalVisibility,
             { parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On' });
         for (const name of ['estate_scope_summary', 'estate_plan_coverage_field_guide']) {
