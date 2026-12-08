@@ -716,6 +716,7 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('bounds the recommendation handoff and keeps its subscription focus local', () => {
+        assert.isFalse(entries.some(({ item }) => item.name === 'estate_company_focus'));
         const priorities = find('estate_company_priorities').content;
         assert.include(priorities.query, 'subscriptionId =~ "{EstateActiveReviewSubscription:escape}"');
         assert.include(priorities.query, 'tostring(properties.status.code) =~ "Unhealthy"');
