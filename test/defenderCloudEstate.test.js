@@ -169,6 +169,66 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
+    it('routes DevOps source evidence to the intended profiles and loads detail tabs lazily', () => {
+        const sourceReview = find('estate_devops_source_review');
+        const leadership = find('estate_company_devops_source_summary');
+        const manager = find('estate_zt_devops_source_summary');
+        for (const group of [sourceReview, leadership, manager]) {
+            assert.equal(group.content.loadType, 'explicit', group.name);
+        }
+        const tabs = find('estate_devops_source_tabs').content.links;
+        assert.deepEqual(tabs.map(link => link.subTarget), ['posture', 'secrets', 'code', 'dependencies', 'iac']);
+        const selectedView = find('wkbk_main_param').content.parameters.find(p => p.name === 'EstateDevopsSourceView');
+        assert.isTrue(selectedView.isHiddenWhenLocked);
+        assert.equal(selectedView.value, 'posture');
+        const hunterValues = resolve({
+            EstateProfile: 'hunter', EstateWorkspace: 'governance', EstateCoverageView: 'devops',
+            EstateDevopsSourceView: 'code'
+        });
+        const managerValues = resolve({
+            EstateProfile: 'manager', EstateManagerWorkspace: 'zerotrust', EstateZeroTrustView: 'devops',
+            EstateWorkspace: 'governance', EstateCoverageView: 'devops', EstateDevopsSourceView: 'code'
+        });
+        const executiveValues = resolve({
+            EstateProfile: 'executive', EstateLeadershipView: 'assurance',
+            EstateWorkspace: 'governance', EstateCoverageView: 'devops', EstateDevopsSourceView: 'code'
+        });
+        const entry = name => entries.find(e => e.item.name === name);
+        assert.isTrue(eligible(entry('estate_devops_source_review'), hunterValues));
+        assert.isFalse(eligible(entry('estate_devops_source_review'), managerValues));
+        assert.isFalse(eligible(entry('estate_devops_source_review'), executiveValues));
+        assert.isTrue(eligible(entry('estate_zt_devops_source_summary'), managerValues));
+        assert.isTrue(eligible(entry('estate_company_devops_source_summary'), executiveValues));
+        assert.isTrue(eligible(entry('estate_zt_devops_source_summary'), resolve({
+            EstateProfile: 'hunter', EstateWorkspace: 'zerotrust', EstateZeroTrustView: 'devops'
+        })));
+        assert.isTrue(eligible(entry('estate_company_devops_source_summary'), resolve({
+            EstateProfile: 'hunter', EstateWorkspace: 'executive', EstateExecutiveView: 'assurance'
+        })));
+        const detailTabs = [
+            ['posture', 'estate_devops_source_posture'], ['secrets', 'estate_devops_source_secrets'],
+            ['code', 'estate_devops_source_code'], ['dependencies', 'estate_devops_source_dependencies'],
+            ['iac', 'estate_devops_source_iac']
+        ];
+        for (const [selected] of detailTabs) {
+            const values = resolve({
+                EstateProfile: 'hunter', EstateWorkspace: 'governance',
+                EstateCoverageView: 'devops', EstateDevopsSourceView: selected
+            });
+            for (const [tab, name] of detailTabs) {
+                assert.equal(find(name).content.loadType, 'lazy');
+                assert.equal(eligible(entry(name), values), tab === selected, `${selected}/${name}`);
+            }
+        }
+        const stale = resolve({
+            EstateProfile: 'hunter', EstateWorkspace: 'governance',
+            EstateCoverageView: 'devops', EstateDevopsSourceView: 'unrecognized'
+        });
+        for (const [, name] of detailTabs) assert.isFalse(eligible(entry(name), stale), name);
+        assert.equal(find('estate_devops_source_guide_information').conditionalVisibility.parameterName,
+            'ShowAdditionalInformation');
+    });
+
     it('defaults to technical Security Hunter and replaces appendix controls with one global profile', () => {
         const parameters = find('wkbk_main_param').content.parameters;
         const profile = parameters.find(p => p.name === 'EstateProfile');
