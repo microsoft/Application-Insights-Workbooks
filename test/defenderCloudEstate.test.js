@@ -267,6 +267,37 @@ describe('Defender for Cloud Estate', () => {
         assert.include(controls, 'iff(Comparable, round(ScorePercent - FirstPercent, 2), real(null))');
     });
 
+    it('visualizes the same active alert age bands as the detail table', () => {
+        const chart = find('estate_response_alert_age_chart').content;
+        const table = find('estate_response_alert_age').content;
+        const items = find('estate_response_backlog').content.items.map(item => item.name);
+        const chartIndex = items.indexOf('estate_response_alert_age_chart');
+        assert.isAtLeast(chartIndex, 0);
+        assert.equal(items[chartIndex + 1], 'estate_response_alert_age');
+        const summary = '| summarize AlertRecords = count() by Severity, AgeBand';
+        assert.include(chart.query, summary);
+        assert.include(table.query, summary);
+        assert.equal(chart.query.split(summary)[0], table.query.split(summary)[0]);
+        assert.equal(chart.queryType, table.queryType);
+        assert.equal(chart.resourceType, table.resourceType);
+        assert.deepEqual(chart.crossComponentResources, table.crossComponentResources);
+        assert.equal(chart.visualization, 'barchart');
+        assert.equal(table.visualization, 'table');
+        assert.equal(chart.chartSettings.xAxis, 'ChartAgeBand');
+        const severities = ['Critical', 'High', 'Medium', 'Low', 'Informational'];
+        assert.deepEqual(chart.chartSettings.yAxis, [...severities, 'OtherOrNotReported']);
+        for (const severity of severities) {
+            assert.include(chart.query, `sumif(AlertRecords, Severity =~ "${severity}")`);
+        }
+        assert.include(chart.query, 'sumif(AlertRecords, Severity !in~ ("Critical", "High", "Medium", "Low", "Informational"))');
+        assert.include(chart.query, 'AgeBand == "Under 24 hours", "0–<24 hours"');
+        assert.include(chart.query, 'AgeBand == "24-72 hours", "24–<72 hours"');
+        assert.include(chart.query, 'AgeBand == "3-7 days", "3–<7 days"');
+        assert.include(chart.query, 'AgeBand == "7+ days", "7+ days", "Unknown / invalid timestamp"');
+        assert.include(chart.query, '| order by ChartAgeBand asc');
+        assert.include(chart.noDataMessage, 'not a healthy-state assertion');
+    });
+
     it('separates alert age from opt-in incident closure metrics and validates workspace scope', () => {
         assert.include(find('estate_response_alert_age').content.query, 'Unknown / invalid timestamp');
         assert.include(find('estate_response_alert_age').content.query, 'GeneratedUtc <= now()');

@@ -49,7 +49,7 @@ Movement and quality tables display up to 1,000 rows; narrow subscription focus 
 
 ## Response performance and MTTR boundaries
 
-**Defender alert backlog** uses the global subscription scope, independent of the local Alerts filters. It reports active alert age bands, missing/invalid generation timestamps, and the oldest 100 valid timestamps with reported HTTPS investigation links. Age since reported alert generation is not MTTR, time to detect, human response, or remediation duration.
+**Defender alert backlog** uses the global subscription scope, independent of the local Alerts filters. A stacked chart shows active alert records by age band and reported severity above the detailed table; missing, invalid, and future generation timestamps remain explicit. The chart groups unrecognized or missing severities as **Other / not reported**, while the table retains reported labels. The chart and table query separately, so counts can briefly differ as alerts change. The oldest 100 valid timestamps include reported HTTPS investigation links. Age since reported alert generation is not MTTR, time to detect, human response, or remediation duration.
 
 **Incident closure metrics** is opt-in. Select one Log Analytics workspace, choose the incident cohort, and explicitly load queries. The picker discovers workspaces in selected subscriptions; a separate Resource Graph membership check hides the metric group if a stale workspace leaves the selected scope. The workspace must have Sentinel `SecurityIncident` data and the user must have Logs access. Discovery is not proof that Sentinel or the table is enabled.
 
