@@ -721,13 +721,16 @@ describe('Defender for Cloud Estate', () => {
             assert.include(prompt.content.json, 'query or chart configuration as evidence');
         }
         const intro = find('estate_ai_field_guide_intro').content.json;
+        const promptIcon = /^<img src="https:\/\/raw\.githubusercontent\.com\/[^"]+\/ninja-cat-prompt\.png" alt="" width="18" height="18" \/> \*\*/;
+        assert.match(intro, promptIcon);
         assert.include(intro, 'Prompts are manual.');
         assert.include(intro, 'approved AI tool');
         assert.include(intro, 'verify cited results');
         for (const { item, ancestors } of entries.filter(({ item }) => item.type === 1)) {
-            const isPrompt = item.name !== 'estate_ai_field_guide_intro' && [...ancestors, item].some(parent =>
+            const isIntro = item.name === 'estate_ai_field_guide_intro';
+            const isPrompt = !isIntro && [...ancestors, item].some(parent =>
                 parent.conditionalVisibility?.parameterName === 'ShowAiPrompts');
-            if (isPrompt) assert.match(item.content.json, /^<img src="https:\/\/raw\.githubusercontent\.com\/[^"]+\/ninja-cat-prompt\.png" alt="" width="18" height="18" \/> \*\*/, item.name);
+            if (isPrompt || isIntro) assert.match(item.content.json, promptIcon, item.name);
             else assert.notInclude(item.content.json, 'ninja-cat-prompt.png', item.name);
         }
         assert.include(find('estate_ai_field_guide_response').content.json, 'Alert age is not MTTR');
