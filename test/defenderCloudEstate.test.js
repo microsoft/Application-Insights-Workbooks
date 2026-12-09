@@ -1125,6 +1125,9 @@ describe('Defender for Cloud Estate', () => {
         const score = find('estate_score_subscription_table').content;
         assert.deepEqual(score.crossComponentResources, ['{subscriptions}']);
         assert.include(score.query, 'join kind=leftouter');
+        assert.include(score.query, '| project Subscription, SubscriptionId, ScorePercent');
+        assert.notInclude(score.query.split('| project ').at(-1), 'DataState');
+        assert.notInclude(score.gridSettings.labelSettings.map(column => column.columnId), 'DataState');
         assert.include(score.query, 'tolower(id) == strcat("/subscriptions/", tolower(subscriptionId), "/providers/microsoft.security/securescores/ascscore")');
         assert.include(score.query, 'ScoreData = any(properties)');
         assert.include(score.query, 'ScoreRecords > 1, "Multiple score records"');
