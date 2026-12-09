@@ -605,13 +605,19 @@ describe('Defender for Cloud Estate', () => {
         }
         const state = resolve({ EstateProfile: 'hunter', EstateWorkspace: 'diagnostics', EstateDiagnosticsView: 'logs' });
         const workspaceId = '/subscriptions/a/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w';
-        const links = find('estate_log_diagnostics_tabs').content.links;
+        const tabs = entries.find(({ item }) => item.name === 'estate_log_diagnostics_tabs');
+        const prompt = entries.find(({ item }) => item.name === 'estate_log_diagnostics_scope_prompt');
+        const links = tabs.item.content.links;
         assert.sameMembers(links.map(link => link.subTarget), Object.keys(views));
         for (const link of links) {
             assert.equal(link.cellValue, section.name);
             const values = { ...state, [section.name]: link.subTarget, [validated.name]: '' };
+            assert.isTrue(eligible(tabs, values), link.subTarget);
+            assert.isTrue(eligible(prompt, values), link.subTarget);
             assert.isFalse(panels.some(entry => eligible(entry, values)), link.subTarget);
             values[validated.name] = workspaceId;
+            assert.isTrue(eligible(tabs, values), link.subTarget);
+            assert.isFalse(eligible(prompt, values), link.subTarget);
             assert.deepEqual(panels.filter(entry => eligible(entry, values)).map(({ item, ancestors }) => {
                 const loader = ancestors.at(-1);
                 assert.equal(loader.content.loadType, 'explicit', item.name);
