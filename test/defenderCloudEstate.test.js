@@ -262,6 +262,20 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
+    it('charts connector records by environment without treating provisioning state as coverage', () => {
+        for (const name of ['estate_company_connectors', 'estate_manager_connectors']) {
+            const content = find(name).content;
+            assert.equal(content.visualization, 'barchart', name);
+            assert.deepEqual(content.chartSettings, { xAxis: 'Environment', yAxis: ['ConnectorRecords'] });
+            assert.deepEqual(content.crossComponentResources, ['{subscriptions}']);
+            assert.include(content.query, 'coalesce(tostring(properties.environmentName), "Not reported")');
+            assert.include(content.query, '| summarize ConnectorRecords = count() by Environment');
+            assert.include(content.query, '| order by ConnectorRecords desc, Environment asc\n| take 100');
+            assert.notInclude(content.query, 'provisioningState');
+            assert.include(content.title, 'top 100');
+        }
+    });
+
     it('shows the Zero Trust evidence and prompt only in the selected Assurance tab', () => {
         const chart = entries.find(({ item }) => item.name === 'estate_zt_chart');
         const prompt = entries.find(({ item }) => item.name === 'estate_ai_field_guide_zero_trust');
