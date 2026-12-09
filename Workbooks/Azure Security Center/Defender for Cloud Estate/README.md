@@ -17,6 +17,10 @@ The profile selector changes navigation and query eligibility, not access or sub
 
 The workbook starts with the subscriptions available in the Azure portal’s current scope. Review **Subscriptions** before interpreting results. Azure Lighthouse subscriptions may be available when delegated and exposed in the portal; select the intended subscriptions explicitly. The workbook does not switch directories, create delegations, grant access, or guarantee single-tenant scope when **All** includes delegated subscriptions.
 
+Use **Reset all local filters** below the scope controls to target the defaults and page 1 in Alerts, Findings, and the CVE explorer. To reset only the current view, select **Reset tab filters** when it shows overrides, or restore an individual filter. **Verify the visible filters after a reset:** in the test tenant, the CVE keyword remained set in Security Manager even after both reset actions; **Clear keyword search** removed it.
+
+Resets do not target subscriptions, Log Analytics workspaces, or the profile. Grid search, row selection, and filters in other views are separate. Changing scope does not clear local filter inputs. A saved page applies only when its filters and subscription scope match; the Executive incident list also checks the Log Analytics workspace selection. **Diagnostics → Filter guide** lists the defaults and shows the current global scope.
+
 Set the application ID tag key in **Executive → CISO overview → Load Executive portfolio evidence and what-if**. The default is `ApplicationId`; the tag key must match its exact casing. A resource without a matching, nonblank tag is **Unmapped**. Verify your resource tags and authoritative application inventory before using the rollup as portfolio coverage. Counts represent unhealthy assessment records, not unique vulnerabilities, assets, or applications.
 
 The **Executive Posture what-if** is a planning scenario, not a forecast. It assumes no new findings, unchanged scope, and successful reassessment; it does not predict Secure Score, incidents, or business loss. At 0%, the estimate remains at the observed baseline. Other and unclassified findings are not reduced by the configuration and vulnerability assumptions.
@@ -35,6 +39,8 @@ The Executive what-if and Application groups panels rendered without query error
 
 - Introduces read-only Security Hunter, Security Manager, and Executive views for posture, investigations, assurance, and diagnostics.
 - Adds Executive posture what-if scenarios and tag-based application grouping.
+- Adds local filter summaries and per-view resets for Alerts, Findings, and the CVE explorer, plus a header action to reset all three without changing scope.
+- Known limitation: the CVE keyword was retained after header and tab resets in Security Manager during test-tenant validation; use its individual clear link and verify the active-filter summary.
 - Test-tenant validation confirms the two Executive panels render and the scenario responds to its assumptions. The tested application grouping was **Unmapped**; configure and validate application tags in each environment.
 
 ## Source and license
