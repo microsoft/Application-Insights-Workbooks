@@ -1,6 +1,6 @@
 # Defender for Cloud Estate workbook
 
-The [Ninja Cat mascot](./Images/ninja-cat.png), [field-tip badge](./Images/ninja-cat-field-tip.png), [prompt badge](./Images/ninja-cat-prompt.png), and profile icons are original artwork for this workbook, not official Microsoft Ninja Cat or Defender logos. The mascot appears in the header. An open notebook marks optional field tips, a chat bubble marks prompts, and the **Ninja Cat Profiles** box uses an icon for each role. Images load from pinned public GitHub asset URLs; the text and controls still work if images are blocked.
+The [Ninja Cat mascot](./Images/ninja-cat.png), [field-tip badge](./Images/ninja-cat-field-tip.png), [prompt badge](./Images/ninja-cat-prompt.png), and profile icons are original artwork for this workbook, not official Microsoft Ninja Cat or Defender logos. The mascot appears in the header. An open notebook marks optional field tips, a chat bubble marks prompts, and the **Ninja Cat Profiles** box uses an icon for each role. The workbook loads the artwork from pinned public GitHub URLs; the text and controls still work if images are unavailable.
 
 [DefenderForCloudEstate.workbook](./DefenderForCloudEstate.workbook) is a read-only security operations and executive assurance report. It connects reported posture, alerts, attack paths, remediation, findings, regulatory compliance, response performance, and Zero Trust evidence. Native Azure Workbook controls inherit the portal theme. The primary navigation follows the Coverage workbook's shared-scope and task-tab approach, but prioritizes security decisions rather than plans and pricing. Provider plans and cost planning are available as on-demand Assurance & inventory tabs; configuration and export troubleshooting are consolidated under Diagnostics. Standalone source workbooks remain available.
 
@@ -285,7 +285,7 @@ The source repositories use the MIT license; the copyright and permission notice
 From the repository root:
 
 ```shell
-npm test -- test/defenderCloudEstate.test.js test/defenderCloudEstateZeroTrust.test.js test/defenderCloudEstateCompliance.test.js test/jsonValidationTest.js --grep "Defender for Cloud Estate|Validating Workbooks" --timeout 30000
+npm test -- test/jsonValidationTest.js --grep "Validating Workbooks" --timeout 30000
 ```
 
 Use the [testing guide](../../../Documentation/Testing.md) to import the workbook in Advanced Mode into a new unsaved workbook, preserving existing work. Confirm the Hunter default, narrow and restore the All subscription scope, and toggle the field guide. Select a Hunter recommendation focus and an Assurance tab, switch through both other profiles and back, and confirm that only the active view's queries run and Executive never inherits the Hunter queue focus. Confirm that each tab replaces the previous pane and that Cost planning only appears under Assurance. Open Diagnostics directly before visiting any original source page. Exercise every diagnostic tab with tips On and Off, switch from a Hunter-only diagnostic to Manager and Executive, and confirm its queries stop being eligible. Load subscription scope and compare chart counts with the ID tables. Test resource search with blank, short, quoted, no-match, and matching text across selected and unselected subscriptions, then hand a supported selection to Resource diagnostics.
