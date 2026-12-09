@@ -23,14 +23,18 @@ describe('Defender for Cloud Estate', () => {
     const resolve = (overrides = {}) => {
         const values = {};
         for (const p of find('wkbk_main_param').content.parameters) {
-            if (!p.criteriaData || !p.name.startsWith('EstateActive')) {
+            if (!p.criteriaData || (!p.name.startsWith('EstateActive') && p.name !== 'EstateIncidentScopeReady')) {
                 values[p.name] = overrides[p.name] ?? p.value;
                 continue;
             }
             assert.notProperty(p, 'query', p.name);
             assert.equal(p.criteriaData.at(-1).criteriaContext.operator, 'Default', p.name);
             const rule = p.criteriaData.map(row => row.criteriaContext).find(row =>
-                row.operator === 'Default' || (row.operator === '==' && row.rightValType === 'static' &&
+                row.operator === 'Default' ||
+                (row.operator === 'is Empty' && (values[row.leftOperand] == null ||
+                    values[row.leftOperand] === '' ||
+                    (Array.isArray(values[row.leftOperand]) && values[row.leftOperand].length === 0))) ||
+                (row.operator === '==' && row.rightValType === 'static' &&
                     values[row.leftOperand] === row.rightVal));
             if (rule.resultValType === 'param') assert.property(values, rule.resultVal);
             values[p.name] = rule.resultValType === 'param' ? values[rule.resultVal] : rule.resultVal;
@@ -371,7 +375,13 @@ describe('Defender for Cloud Estate', () => {
         assert.include(workspaces.query, 'substring(name, strlen(name) - 6, 6)');
         assert.include(workspaces.query, 'substring(subscriptionId, 0, 8)');
         assert.deepEqual(workspaces.crossComponentResources, ['{subscriptions}']);
-        assert.include(workspaces.description, 'Clear the selection for None');
+        assert.include(workspaces.query, '"value::all" in~ (dynamic([{subscriptions}]))');
+        assert.include(workspaces.query, 'subscriptionId in~ (dynamic([{subscriptions}]))');
+        assert.include(workspaces.query, 'strcat("/subscriptions/", subscriptionId) in~ (dynamic([{subscriptions}]))');
+        assert.deepEqual(workspaces.typeSettings.additionalResourceOptions, ['value::all']);
+        assert.isTrue(workspaces.typeSettings.includeAll);
+        assert.notProperty(workspaces.typeSettings, 'selectAllValue');
+        assert.include(workspaces.description, 'clear the selection for None');
         assert.include(workspaces.description, 'Long workspace names are abbreviated');
         assert.deepEqual(find('estate_company_views').content.links.map(link => link.subTarget),
             ['briefing', 'priorities', 'incidents', 'assurance', 'zerotrust']);
@@ -379,6 +389,27 @@ describe('Defender for Cloud Estate', () => {
         for (const { item } of executive.filter(({ item }) => item.type === 3)) {
             assert.deepEqual(item.content.crossComponentResources, item.content.queryType === 0 ?
                 ['{EstateLogAnalyticsWorkspaces}'] : ['{subscriptions}'], item.name);
+        }
+    });
+
+    it('requires both subscription and workspace selections for incident queries', () => {
+        const parameters = find('wkbk_main_param').content.parameters;
+        const guard = parameters.find(p => p.name === 'EstateIncidentScopeReady');
+        assert.deepEqual(guard.criteriaData.map(row => [row.criteriaContext.leftOperand,
+            row.criteriaContext.operator, row.criteriaContext.resultVal]), [
+            ['subscriptions', 'is Empty', 'no'],
+            ['EstateLogAnalyticsWorkspaces', 'is Empty', 'no'],
+            [undefined, 'Default', 'yes']
+        ]);
+        for (const [subscriptions, workspaces, ready] of [
+            [[], '', 'no'],
+            [[], '/subscriptions/a/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w', 'no'],
+            [['a'], '', 'no'],
+            [['a'], '/subscriptions/a/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w', 'yes'],
+            [['value::all'], '/subscriptions/a/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w', 'yes']
+        ]) {
+            assert.equal(resolve({ subscriptions, EstateLogAnalyticsWorkspaces: workspaces }).EstateIncidentScopeReady,
+                ready);
         }
     });
 
@@ -744,17 +775,17 @@ describe('Defender for Cloud Estate', () => {
         assert.isFalse(entries.some(({ item }) => item.name === 'estate_company_incident_scope_validation'));
         const noWorkspace = entries.find(({ item }) => item.name === 'estate_company_incident_scope_prompt');
         assert.deepEqual(noWorkspace.item.conditionalVisibility,
-            { parameterName: 'EstateLogAnalyticsWorkspaces', comparison: 'isEqualTo', value: '' });
+            { parameterName: 'EstateIncidentScopeReady', comparison: 'isEqualTo', value: 'no' });
         const selected = entries.find(({ item }) => item.name === 'estate_company_incident_selected');
         assert.deepEqual(selected.item.conditionalVisibility,
-            { parameterName: 'EstateLogAnalyticsWorkspaces', comparison: 'isNotEqualTo', value: '' });
+            { parameterName: 'EstateIncidentScopeReady', comparison: 'isEqualTo', value: 'yes' });
         const noWorkspaceContext = {
             EstateActiveWorkspace: 'executive', EstateActiveExecutiveView: 'incidents',
-            EstateLogAnalyticsWorkspaces: ''
+            EstateIncidentScopeReady: 'no'
         };
         const selectedWorkspaceContext = {
             EstateActiveWorkspace: 'executive', EstateActiveExecutiveView: 'incidents',
-            EstateLogAnalyticsWorkspaces: '/workspaces/one'
+            EstateIncidentScopeReady: 'yes'
         };
         assert.isTrue(eligible(noWorkspace, noWorkspaceContext));
         assert.isFalse(eligible(selected, noWorkspaceContext));
@@ -1128,9 +1159,9 @@ describe('Defender for Cloud Estate', () => {
         assert.notInclude(JSON.stringify(workbook), 'EstateIncidentCohort');
         assert.isFalse(entries.some(({ item }) => item.name === 'estate_response_scope_validation'));
         assert.deepEqual(find('estate_response_scope_prompt').conditionalVisibility,
-            { parameterName: 'EstateLogAnalyticsWorkspaces', comparison: 'isEqualTo', value: '' });
+            { parameterName: 'EstateIncidentScopeReady', comparison: 'isEqualTo', value: 'no' });
         assert.deepEqual(find('estate_response_workspace_selected').conditionalVisibility,
-            { parameterName: 'EstateLogAnalyticsWorkspaces', comparison: 'isNotEqualTo', value: '' });
+            { parameterName: 'EstateIncidentScopeReady', comparison: 'isEqualTo', value: 'yes' });
         for (const name of ['estate_response_cohort_coverage', 'estate_response_closure_metrics',
             'estate_response_incident_backlog', 'estate_response_closed_incidents']) {
             assert.deepEqual(find(name).content.crossComponentResources, ['{EstateLogAnalyticsWorkspaces}'], name);
