@@ -1133,7 +1133,13 @@ describe('Defender for Cloud Estate', () => {
         assert.include(score.query, 'ReportedRatio between (0.0 .. 1.0)');
         assert.include(score.query, 'iff(DataState == "Reported", 100.0 * ReportedRatio, real(null))');
         assert.include(score.query, '| take 1000');
-        assert.isBelow(score.query.indexOf('EstateScoreSearch:escape'), score.query.indexOf('| take 1000'));
+        assert.notInclude(score.query, 'EstateScoreSearch');
+        assert.notInclude(find('estate_score_comparison').content.query, 'EstateScoreSearch');
+        assert.notInclude(find('estate_score_subscription_table').content.query, 'EstateScoreSearch');
+        assert.notInclude(entries.map(({ item }) => item.name), 'estate_score_search');
+        assert.notInclude(entries.map(({ item }) => item.name), 'estate_score_match_count');
+        assert.notInclude(JSON.stringify(workbook), 'EstateScoreSearch');
+        assert.isTrue(score.gridSettings.filter);
         assert.includeDeepMembers(score.gridSettings.labelSettings,
             [{ columnId: 'ScorePercent', label: 'Score (%)' }]);
         const coverage = find('estate_score_coverage').content.query;
@@ -1143,8 +1149,6 @@ describe('Defender for Cloud Estate', () => {
         assert.include(coverage, 'WeightedSubscriptions = countif(WeightUsable)');
         assert.notInclude(coverage, 'EstateScoreSearch');
         assert.notMatch(coverage, /\bavg\(/i);
-        assert.include(find('estate_score_match_count').content.query, 'MatchingSubscriptions = count()');
-        assert.notInclude(find('estate_score_match_count').content.query, '| take ');
     });
 
     it('keeps control evidence scoped and uses reported definition IDs rather than title matching', () => {
