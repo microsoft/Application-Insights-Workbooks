@@ -1508,7 +1508,7 @@ describe('Defender for Cloud Estate', () => {
         assert.equal(png.subarray(1, 4).toString(), 'PNG');
         for (const entry of entries.filter(({ item }) => item.type === 1)) {
             const { name, content } = entry.item;
-            const isTip = name !== 'estate_profile_guide' && guideGates(entry).length > 0;
+            const isTip = guideGates(entry).length > 0;
             if (isTip) assert.match(content.json, badge, name);
             else assert.notInclude(content.json, badgeFile, name);
         }
@@ -1664,7 +1664,8 @@ describe('Defender for Cloud Estate', () => {
 
     it('pairs each profile guide bullet with its own decorative artwork and readable role name', () => {
         const guide = find('estate_profile_guide').content.json;
-        const [heading, list, scope] = guide.split('\n\n');
+        const [headingMarkup, list, scope] = guide.split('\n\n');
+        const heading = headingMarkup.replace(/^<img src="[^"]+\/ninja-cat-field-tip\.png" alt="" width="18" height="18" \/> /, '');
         assert.equal(heading, '**Ninja Cat Profiles**');
         const bullets = list.split('\n');
         const roles = [
