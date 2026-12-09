@@ -1180,6 +1180,48 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
+    it('hides detailed findings only when the selected group has no matching subassessments', () => {
+        const gateItem = find('finding_group_details_available');
+        const gate = gateItem.content.parameters.find(p => p.name === 'EstateFindingGroupHasDetails');
+        const details = find('detailed_findings');
+        const browse = find('detailed_findings_browse');
+        const selection = find('selected_group_findings_browse');
+        const completeness = find('findings_completeness');
+        assert.equal(gate.value, 'false');
+        assert.deepEqual(gateItem.conditionalVisibility, {
+            parameterName: 'SelectedFindingGroup', comparison: 'isNotEqualTo', value: ''
+        });
+        assert.deepEqual(gate.crossComponentResources, details.content.crossComponentResources);
+        assert.equal(
+            gate.query.slice(0, gate.query.indexOf('\n| take 1')),
+            details.content.query.slice(0, details.content.query.indexOf('\n| extend Finding ='))
+        );
+        assert.include(gate.query, '| summarize MatchingDetails = count()');
+        assert.include(gate.query, 'iff(MatchingDetails > 0, "true", "false")');
+        assert.deepEqual(selection.conditionalVisibility, {
+            parameterName: 'SelectedFindingGroup', comparison: 'isNotEqualTo', value: ''
+        });
+        assert.deepEqual(browse.conditionalVisibility, {
+            parameterName: 'EstateFindingGroupHasDetails', comparison: 'isEqualTo', value: 'true'
+        });
+        const selected = {
+            EstateActiveWorkspace: 'soc', EstateSection: 'findings', EstateFindingsView: 'all',
+            SelectedFindingGroup: 'example', EstateFindingGroupHasDetails: 'false'
+        };
+        const entry = name => entries.find(({ item }) => item.name === name);
+        assert.isFalse(eligible(entry('detailed_findings'), selected));
+        assert.isTrue(eligible(entry('findings_completeness'), selected));
+        assert.isTrue(eligible(entry('all_recommendations'), selected));
+        assert.isTrue(eligible(entry('detailed_findings'), {
+            ...selected, EstateFindingGroupHasDetails: 'true'
+        }));
+        assert.isFalse(eligible(entry('detailed_findings'), {
+            ...selected, SelectedFindingGroup: '', EstateFindingGroupHasDetails: 'true'
+        }));
+        assert.include(completeness.content.query, '"\\n\\nDetailed findings: "');
+        assert.include(completeness.content.query, 'iff(DetailedFindings == 0, ". No detailed-finding table is shown');
+    });
+
     it('bounds investigation pages without changing the selected evidence keys', () => {
         for (const [name, parameter, cap, key] of [
             ['estate_alert_inventory', 'EstateAlertPage', 250, 'AlertId'],
