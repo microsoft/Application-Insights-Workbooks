@@ -97,7 +97,7 @@ Movement and quality tables display up to 1,000 rows; narrow the local subscript
 
 The [documented incident-metric model](https://learn.microsoft.com/azure/sentinel/manage-soc-with-incident-metrics) is used with these explicit boundaries:
 
-- Read update records from the last 90 days and select the latest observed row per `TenantId` and `IncidentName` before applying the closure filter.
+- Read update records from the last 90 days and select the latest observed row per `TenantId` and `IncidentName` before applying the closure filter. The incident tables show the incident number and title rather than the `IncidentName` resource identifier.
 - Measure elapsed wall-clock hours from `CreatedTime` to last `ClosedTime` for latest-state Closed incidents whose closure is in the last 30 days. Report sample count, mean, median, P90, and invalid/missing timestamp counts.
 - Exclude negative, future, or missing timestamps from durations. With no valid samples, durations are null and status is unavailable, not zero. Reopened incidents whose latest state is open are excluded from closure metrics.
 - Report the observed New/Active backlog, missing owner ID/UPN, and age over seven days separately. Older untouched incidents outside retained update history are absent; this is not a complete backlog.

@@ -721,9 +721,13 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
-    it('links incident numbers without showing a separate URL column', () => {
+    it('shows linked incident numbers and titles without exposing resource names or URLs', () => {
         for (const name of ['estate_company_current_incidents', 'estate_response_closed_incidents']) {
             const { gridSettings, query } = find(name).content;
+            assert.include(query, 'arg_max(TimeGenerated, *) by TenantId, IncidentName', name);
+            const projected = query.split('\n| project ').pop();
+            assert.match(projected, /^IncidentNumber, Title,/, name);
+            assert.notInclude(projected, 'IncidentName', name);
             assert.include(query, 'IncidentUrl = iff(IncidentUrl startswith "https://", IncidentUrl, "")', name);
             assert.deepEqual(gridSettings.labelSettings.find(column => column.columnId === 'IncidentNumber'),
                 { columnId: 'IncidentNumber', label: 'Incident number' }, name);
