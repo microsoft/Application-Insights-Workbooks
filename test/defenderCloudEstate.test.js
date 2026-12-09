@@ -540,6 +540,12 @@ describe('Defender for Cloud Estate', () => {
         assert.notInclude(entries.map(({ item }) => item.name), 'estate_company_search');
         assert.include(comparison.query, 'SubscriptionResourceId = id');
         assert.notInclude(comparison.query, 'EstateCompanySearch');
+        assert.notInclude(comparison.query, 'RecommendationEvidence');
+        assert.notInclude(comparison.query, 'ComplianceEvidence');
+        assert.notInclude(comparison.gridSettings.labelSettings.map(column => column.columnId),
+            'RecommendationEvidence');
+        assert.notInclude(comparison.gridSettings.labelSettings.map(column => column.columnId),
+            'ComplianceEvidence');
         assert.isTrue(comparison.gridSettings.filter);
         assert.equal(comparison.exportFieldName, 'subscriptionId');
         assert.equal(comparison.exportParameterName, 'EstateReviewSubscription');
