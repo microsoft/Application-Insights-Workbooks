@@ -636,7 +636,11 @@ describe('Defender for Cloud Estate', () => {
         })));
     });
 
-    it('uses the global workspace scope for executive incidents and keeps evidence opt-in', () => {
+    it('uses the global workspace scope for executive incidents without promising opt-in loading', () => {
+        for (const name of ['estate_company_views', 'estate_leadership_views']) {
+            assert.equal(find(name).content.links.find(link => link.subTarget === 'incidents').linkLabel,
+                'Incidents & time to close');
+        }
         assert.include(find('estate_company_incident_source').content.json, 'global **Log Analytics workspaces**');
         assert.notInclude(JSON.stringify(workbook), 'EstateExecutiveIncidentCohort');
         const staleWorkspaceCopy = entries.some(({ item }) => {
@@ -973,7 +977,9 @@ describe('Defender for Cloud Estate', () => {
         assert.include(chart.noDataMessage, 'not a healthy-state assertion');
     });
 
-    it('separates alert age from opt-in incident closure metrics using the shared workspace scope', () => {
+    it('separates alert age from incident closure metrics using the shared workspace scope', () => {
+        assert.equal(find('estate_response_views').content.links.find(link => link.subTarget === 'incidents').linkLabel,
+            'Incident closure metrics');
         assert.include(find('estate_response_alert_age').content.query, 'Unknown / invalid timestamp');
         assert.include(find('estate_response_alert_age').content.query, 'GeneratedUtc <= now()');
         assert.include(find('estate_response_oldest_alerts').content.query, '| take 100');
