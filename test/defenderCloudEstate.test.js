@@ -485,7 +485,8 @@ describe('Defender for Cloud Estate', () => {
     it('isolates Diagnostics by workspace, selected subview and profile despite stored Hunter selections', () => {
         const panes = [
             ['estate_scope_summary', 'scope'], ['estate_hunter_resource_search', 'resources'],
-            ['estate_zt_diagnostics_view', 'resource'], ['estate_zt_sentinel_view', 'sentinel'],
+            ['estate_zt_diagnostics_view', 'resource'], ['estate_log_diagnostics', 'logs'],
+            ['estate_zt_sentinel_view', 'sentinel'],
             ['estate_cspm_diagnostics', 'cspm'], ['estate_diagnostics_exports', 'exports'],
             ['ComplianceOverTimeReadiness', 'compliance']
         ];
@@ -494,7 +495,7 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_diagnostics_views').content.links.map(link => link.subTarget),
             panes.map(([, view]) => view));
         assert.deepEqual(find('estate_manager_diagnostics_views').content.links.map(link => link.subTarget),
-            ['scope', 'resource', 'sentinel', 'compliance']);
+            ['scope', 'resource', 'logs', 'sentinel', 'compliance']);
         for (const [profile, navigation] of [
             ['hunter', 'estate_diagnostics_views'], ['manager', 'estate_manager_diagnostics_views']
         ]) {
@@ -542,6 +543,78 @@ describe('Defender for Cloud Estate', () => {
         assert.notInclude(find('estate_zt_views').content.links.map(link => link.subTarget), 'sentinel');
         assert.notInclude(find('links - 3').content.links.map(link => link.subTarget), 'Readiness');
         assert.isFalse(entries.some(e => e.item.name === 'ReadinessSelectedDetailAction'));
+    });
+
+    it('loads only the chosen Log Analytics section after workspace scope validation', () => {
+        const pane = find('estate_log_diagnostics');
+        const [picker, section] = find('estate_log_diagnostics_controls').content.parameters;
+        const [validated] = find('estate_log_diagnostics_validate').content.parameters;
+        assert.isNotTrue(picker.multiSelect);
+        for (const parameter of [picker, validated]) {
+            assert.deepEqual(parameter.crossComponentResources, ['{subscriptions}']);
+            assert.include(parameter.query, 'type =~ "microsoft.operationalinsights/workspaces"');
+            assert.include(parameter.query, 'subscriptionId in~ (dynamic([{subscriptions}]))');
+        }
+        assert.include(validated.query, `where id =~ "{${picker.name}:escape}"`);
+        assert.include(validated.query, 'iff(Matches == 1, tostring(Ids[0]), "")');
+        const views = {
+            workspace: ['workspace_settings'],
+            tables: ['tables'],
+            collection: ['dcrs', 'exports'],
+            usage: ['usage_trend', 'usage_tables']
+        };
+        const panels = entries.filter(({ item, ancestors }) => item.type === 3 && ancestors.includes(pane));
+        const state = resolve({ EstateProfile: 'hunter', EstateWorkspace: 'diagnostics', EstateDiagnosticsView: 'logs' });
+        const workspaceId = '/subscriptions/a/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w';
+        const links = find('estate_log_diagnostics_tabs').content.links;
+        assert.sameMembers(links.map(link => link.subTarget), Object.keys(views));
+        for (const link of links) {
+            assert.equal(link.cellValue, section.name);
+            const values = { ...state, [section.name]: link.subTarget, [validated.name]: '' };
+            assert.isFalse(panels.some(entry => eligible(entry, values)), link.subTarget);
+            values[validated.name] = workspaceId;
+            assert.deepEqual(panels.filter(entry => eligible(entry, values)).map(({ item, ancestors }) => {
+                const loader = ancestors.at(-1);
+                assert.equal(loader.content.loadType, 'explicit', item.name);
+                assert.equal(loader.conditionalVisibility.parameterName, section.name);
+                return item.name;
+            }), views[link.subTarget].map(name => `estate_log_diagnostics_${name}`));
+        }
+    });
+
+    it('uses read-only configuration APIs and bounds workspace usage without querying event payloads', () => {
+        const workspace = '{EstateLogDiagnosticsValidatedWorkspace}';
+        for (const [name, method, suffix, fields] of [
+            ['workspace_settings', 'GET', '', ['$.properties.sku.name', '$.properties.workspaceCapping.dailyQuotaGb']],
+            ['tables', 'GETARRAY', '/tables', ['$.properties.retentionInDaysAsDefault', '$.properties.totalRetentionInDays']],
+            ['exports', 'GETARRAY', '/dataExports', ['$.properties.tableNames', '$.properties.destination.resourceId']]
+        ]) {
+            const content = find(`estate_log_diagnostics_${name}`).content;
+            assert.equal(content.queryType, 12);
+            const arm = JSON.parse(content.query);
+            assert.equal(arm.method, method, name);
+            assert.equal(arm.path, workspace + suffix, name);
+            assert.includeMembers(arm.transformers[0].settings.columns.map(column => column.path), fields, name);
+        }
+        const dcrs = find('estate_log_diagnostics_dcrs').content;
+        assert.deepEqual(dcrs.crossComponentResources, ['{subscriptions}']);
+        assert.include(dcrs.query, 'tostring(Destination.workspaceResourceId) =~ "{EstateLogDiagnosticsValidatedWorkspace:escape}"');
+        assert.include(dcrs.query, '| take 250');
+
+        const [range] = find('estate_log_diagnostics_usage_range').content.parameters;
+        assert.deepEqual(range.typeSettings.selectableValues.map(value => value.durationMs / 86400000), [7, 14, 30]);
+        assert.isFalse(range.typeSettings.allowCustom);
+        for (const name of ['usage_trend', 'usage_tables']) {
+            const content = find(`estate_log_diagnostics_${name}`).content;
+            assert.equal(content.queryType, 0);
+            assert.deepEqual(content.crossComponentResources, [workspace]);
+            assert.equal(content.timeContextFromParameter, range.name);
+            assert.isTrue(content.query.startsWith(`Usage\n| where TimeGenerated {${range.name}:query}\n`));
+            assert.notMatch(content.query, /\b(?:join|union|workspace)\b/i);
+        }
+        const usage = find('estate_log_diagnostics_usage_tables').content;
+        assert.include(usage.query, 'LatestIntervalEndUtc = max(EndTime) by Table = DataType');
+        assert.include(usage.query, '| take 250');
     });
 
     it('keeps the manager queue globally scoped and bounds Hunter resource search', () => {
