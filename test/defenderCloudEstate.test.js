@@ -1156,6 +1156,13 @@ describe('Defender for Cloud Estate', () => {
 
     it('keeps control evidence scoped and uses reported definition IDs rather than title matching', () => {
         const controls = find('estate_score_control_table').content.query;
+        const controlFilters = find('estate_score_control_filters').content.parameters;
+        assert.deepEqual(controlFilters.map(parameter => parameter.name), ['EstateScoreControl']);
+        assert.notInclude(controls, 'EstateScoreControlSearch');
+        assert.isTrue(find('estate_score_control_table').content.gridSettings.filter);
+        assert.notInclude(find('estate_score_control_count').content.query, 'EstateScoreControlSearch');
+        assert.include(find('estate_score_control_count').content.query,
+            'MatchingSubscriptionControls = count()');
         assert.include(controls, '/providers/microsoft.security/securescores/ascscore/securescorecontrols/');
         assert.include(controls, 'EstateScoreSubscription:escape');
         assert.include(controls, 'RawPointGap = iff(ValidScore, MaxPoints - CurrentPoints, real(null))');
