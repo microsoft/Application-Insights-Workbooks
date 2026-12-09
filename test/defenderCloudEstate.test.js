@@ -685,6 +685,8 @@ describe('Defender for Cloud Estate', () => {
         assert.include(current, 'IncidentUrl startswith "https://"');
         assert.include(current, '| take 10');
         assert.include(current, 'Products = strcat_array(Products, ", ")');
+        assert.notInclude(current, 'TimestampState');
+        assert.include(current, 'OpenHours = iff(ValidCreation, round((now() - CreatedTime) / 1h, 1), real(null))');
     });
 
     it('offers native AI interpretation without automatic model calls or an invented assessment', () => {
