@@ -89,7 +89,11 @@ describe('Defender for Cloud Estate DevOps source integration', () => {
             assert.include(risk.query, 'HighRiskRecommendationRecords = coalesce(sum(AssessmentRecords), 0)');
             assert.include(risk.query, 'HighRiskResourcesWithReportedScope = countif(isnotempty(ScopeId))');
             assert.notInclude(risk.query, 'dcountif(');
-            assert.equal(risk.visualization, 'table');
+            assert.equal(risk.visualization, 'tiles');
+            assert.equal(risk.tileSettings.titleContent.columnMatch, 'Metric');
+            assert.equal(risk.tileSettings.leftContent.columnMatch, 'Value');
+            assert.include(risk.query, 'pack("Metric", "High-risk recommendation records"');
+            assert.include(risk.query, 'pack("Metric", "Distinct affected resources with reported scope"');
             assert.deepEqual(risk.crossComponentResources, ['{subscriptions}']);
 
             const coverage = find(coverageName).content;

@@ -1799,6 +1799,23 @@ describe('Defender for Cloud Estate', () => {
         assert.include(find('recommendation_assignment_status').content.query, '{AttackRecommendationSearch:escape}');
     });
 
+    it('renders high-risk DevOps summary counts as metric tiles', () => {
+        for (const name of ['estate_company_devops_source_high_risk', 'estate_zt_devops_source_high_risk',
+            'estate_devops_source_high_risk']) {
+            const content = find(name).content;
+            assert.equal(content.visualization, 'tiles', name);
+            assert.equal(content.tileSettings.titleContent.columnMatch, 'Metric', name);
+            assert.equal(content.tileSettings.leftContent.columnMatch, 'Value', name);
+            assert.equal(content.tileSettings.leftContent.numberFormat.options.useGrouping, true, name);
+            assert.isUndefined(content.gridSettings, name);
+            assert.deepEqual(content.crossComponentResources, ['{subscriptions}'], name);
+            assert.include(content.query, 'pack("Metric", "High-risk recommendation records"');
+            assert.include(content.query, 'pack("Metric", "Distinct affected resources with reported scope"');
+            assert.include(content.query, '| mv-expand MetricRow = Metrics limit 2');
+            assert.include(content.query, '| project Metric = tostring(MetricRow.Metric), Value = tolong(MetricRow.Value)');
+        }
+    });
+
     it('uses the reported DevOps environment and connector name in the inventory', () => {
         const connectors = find('devops_connectors').content;
         assert.include(connectors.query, 'Cloud = tostring(properties.environmentName), ConnectorType = name');
