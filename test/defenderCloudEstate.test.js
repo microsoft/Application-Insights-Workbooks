@@ -853,6 +853,53 @@ describe('Defender for Cloud Estate', () => {
         assert.include(review.item.content.json, 'The workbook does not assign work or approve risk');
     });
 
+    it('loads BISO evidence and what-if only in the Executive briefing and models the full assessment baseline', () => {
+        const group = find('estate_company_biso_data');
+        const entry = entries.find(e => e.item === group);
+        const executive = { EstateProfile: 'executive', EstateLeadershipView: 'briefing' };
+        assert.isTrue(eligible(entry, resolve(executive)));
+        assert.isFalse(eligible(entry, resolve({ ...executive, EstateLeadershipView: 'priorities' })));
+        assert.isFalse(eligible(entry, resolve({ ...executive, EstateProfile: 'hunter',
+            EstateWorkspace: 'executive', EstateExecutiveView: 'briefing' })));
+        assert.equal(group.content.loadType, 'explicit');
+        const rates = find('estate_company_biso_inputs').content.parameters.slice(1);
+        for (const rate of rates) {
+            assert.equal(rate.value, '0');
+            assert.deepEqual(JSON.parse(rate.jsonData).map(option => option.value), ['0', '10', '25', '50', '75', '100']);
+        }
+        const reports = group.content.items.filter(item => item.type === 3);
+        assert.lengthOf(reports, 5);
+        const chart = find('estate_company_biso_scenario').content;
+        const portfolio = find('estate_company_biso_applications').content;
+        const split = text => text.split('\n| extend Workstream = ')[1].split('\n| ')[0];
+        for (const { content } of reports) {
+            assert.deepEqual(content.crossComponentResources, ['{subscriptions}']);
+            assert.include(content.query, 'where tostring(properties.status.code) =~ "Unhealthy"');
+            assert.equal(split(content.query), split(chart.query));
+            if (content !== chart) {
+                assert.include(content.query, 'join kind=leftouter');
+                assert.include(content.query, 'tags["{EstateBisoAppTag:escape}"]');
+                assert.include(content.query, 'iff(isempty(ApplicationTag), "Unmapped"');
+            }
+        }
+        for (const { query } of [chart, portfolio]) {
+            assert.include(query, 'where ConfigurationRate between (0 .. 100) and VulnerabilityRate between (0 .. 100)');
+            assert.include(query, 'floor(toreal(Configuration) * ConfigurationRate / 100.0)');
+            assert.include(query, 'floor(toreal(Vulnerability) * VulnerabilityRate / 100.0)');
+            assert.include(query, 'EstimatedRemaining = Total - ConfigurationResolved - VulnerabilityResolved');
+            assert.notMatch(query.split('| summarize')[0], /\| take /);
+        }
+        assert.include(chart.query, '| where Total > 0');
+        assert.notInclude(chart.query, '| take ');
+        assert.deepEqual(chart.chartSettings.yAxis, ['Observed', 'EstimatedRemaining']);
+        for (const [name, workstream] of [['configuration', 'Configuration'],
+            ['vulnerability', 'Vulnerability'], ['other', 'Other or unclassified']]) {
+            const { query } = find(`estate_company_biso_${name}`).content;
+            assert.include(query, `| where Workstream == "${workstream}"\n`);
+            assert.include(query, '| take 250');
+        }
+    });
+
     it('shows an Executive Action priorities field guide independently of AI prompts', () => {
         const guide = entries.find(({ item }) => item.name === 'estate_company_actions_guide');
         const actions = entries.find(({ item }) => item.name === 'estate_company_actions');
