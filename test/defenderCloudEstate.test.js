@@ -561,7 +561,10 @@ describe('Defender for Cloud Estate', () => {
 
     it('loads only the chosen Log Analytics section after workspace scope validation', () => {
         const pane = find('estate_log_diagnostics');
-        const [selection, section, search] = find('estate_log_diagnostics_controls').content.parameters;
+        const controls = find('estate_log_diagnostics_controls').content.parameters;
+        assert.deepEqual(controls.map(parameter => parameter.name),
+            ['EstateLogDiagnosticsWorkspace', 'EstateLogDiagnosticsView']);
+        const [selection, section] = controls;
         const [validated] = find('estate_log_diagnostics_validate').content.parameters;
         assert.isTrue(selection.isGlobal);
         assert.isTrue(selection.isHiddenWhenLocked);
@@ -579,12 +582,13 @@ describe('Defender for Cloud Estate', () => {
         for (const content of [inventory, count]) {
             assert.deepEqual(content.crossComponentResources, ['{subscriptions}']);
             assert.include(content.query, 'subscriptionId in~ (dynamic([{subscriptions}]))');
-            assert.include(content.query, `{${search.name}:escape}`);
+            assert.notInclude(content.query, 'EstateLogDiagnosticsSearch');
         }
         assert.equal(inventory.query.split('\n| project Workspace =')[0],
             count.query.split('\n| summarize MatchingWorkspaces')[0]);
         assert.include(inventory.query, '| take 1000');
         assert.equal(inventory.gridSettings.rowLimit, 1000);
+        assert.isTrue(inventory.gridSettings.filter);
         for (const property of ['properties.retentionInDays', 'properties.workspaceCapping.dailyQuotaGb',
             'properties.sku.name', 'properties.publicNetworkAccessForQuery',
             'properties.features.enableLogAccessUsingOnlyResourcePermissions']) {
