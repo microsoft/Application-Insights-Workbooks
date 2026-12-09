@@ -81,7 +81,7 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
             { parameterName: 'EstateActiveCoverageView', comparison: 'isEqualTo', value: 'cost' });
         assert.deepEqual(find('estate_governance_sections').content.links.map(link => link.subTarget),
-            ['connectors', 'devops', 'coverage', 'compliance', 'zerotrust', 'plans', 'cost']);
+            ['connectors', 'devops', 'software', 'easm', 'coverage', 'compliance', 'zerotrust', 'plans', 'cost']);
         const links = find('estate_sections').content.links;
         assert.deepEqual(links.map(link => link.subTarget),
             ['score', 'alerts', 'attackpath', 'findings', 'assessment']);
@@ -136,12 +136,14 @@ describe('Defender for Cloud Estate', () => {
             { parameterName: 'EstateProfile', comparison: 'isEqualTo', value: 'hunter' });
         assert.deepEqual(navigation.content.links.map(link => [link.cellValue, link.subTarget]), [
             ['EstateCoverageView', 'connectors'], ['EstateCoverageView', 'devops'],
+            ['EstateCoverageView', 'software'], ['EstateCoverageView', 'easm'],
             ['EstateCoverageView', 'coverage'],
             ['EstateCoverageView', 'compliance'], ['EstateCoverageView', 'zerotrust'], ['EstateCoverageView', 'plans'],
             ['EstateCoverageView', 'cost']
         ]);
         for (const [name, view] of [
             ['estate_connector_inventory', 'connectors'], ['estate_devops_evidence', 'devops'],
+            ['estate_software_inventory', 'software'], ['estate_external_attack_surface', 'easm'],
             ['estate_compliance', 'compliance'], ['estate_coverage', 'plans']
         ]) {
             assert.deepEqual(find(name).conditionalVisibility,
@@ -150,6 +152,52 @@ describe('Defender for Cloud Estate', () => {
         assert.deepEqual(find('estate_cost_workspace').conditionalVisibility,
             { parameterName: 'EstateActiveCoverageView', comparison: 'isEqualTo', value: 'cost' });
         assert.equal(find('estate_cost_workspace').content.loadType, 'explicit');
+    });
+
+    it('keeps CSPM software inventory distinct from repository SBOM and outside-in EASM', () => {
+        const entry = name => entries.find(({ item }) => item.name === name);
+        const software = find('estate_software_inventory_controls').content.parameters;
+        const easm = find('estate_external_attack_surface_controls').content.parameters[0];
+        assert.equal(software.find(p => p.name === 'EstateSoftwareLoad').value, 'Off');
+        assert.equal(easm.value, 'Off');
+        for (const parameter of [software.find(p => p.name === 'EstateSoftwareLoad'), easm]) {
+            assert.deepEqual(JSON.parse(parameter.jsonData).map(option => option.value), ['Off', 'On']);
+        }
+        assert.equal(find('estate_software_inventory_data').content.loadType, 'explicit');
+        assert.equal(find('estate_external_attack_surface_context').content.loadType, 'explicit');
+        const hunter = resolve({
+            EstateProfile: 'hunter', EstateWorkspace: 'governance', EstateCoverageView: 'software'
+        });
+        const coverage = entry('estate_software_inventory_coverage');
+        assert.isFalse(eligible(coverage, { ...hunter, EstateSoftwareLoad: 'Off' }));
+        assert.isTrue(eligible(coverage, { ...hunter, EstateSoftwareLoad: 'On' }));
+        for (const name of ['estate_software_inventory_coverage', 'estate_software_inventory_products',
+            'estate_software_inventory_rows', 'estate_external_attack_surface_paths']) {
+            const item = find(name);
+            assert.equal(item.content.queryType, 1, name);
+            assert.deepEqual(item.content.crossComponentResources, ['{subscriptions}'], name);
+            assert.notMatch(item.content.query, /EasmAsset_CL|Has installed software/i, name);
+        }
+        const rows = find('estate_software_inventory_rows');
+        assert.include(rows.content.query, 'microsoft.security/softwareinventories');
+        assert.include(rows.content.query, 'properties.azureVmId');
+        assert.include(rows.content.query, '{EstateSoftwareSearch:escape}');
+        assert.match(rows.content.query, /\| take 100$/);
+        assert.equal(rows.content.gridSettings.rowLimit, 25);
+        assert.equal(find('estate_software_inventory_products').content.visualization, 'barchart');
+        assert.include(find('estate_software_inventory_coverage').content.query,
+            'No software inventory records returned');
+        const easmHunter = resolve({
+            EstateProfile: 'hunter', EstateWorkspace: 'governance', EstateCoverageView: 'easm'
+        });
+        const paths = entry('estate_external_attack_surface_paths');
+        assert.isFalse(eligible(paths, { ...easmHunter, EstateEasmContextLoad: 'Off' }));
+        assert.isTrue(eligible(paths, { ...easmHunter, EstateEasmContextLoad: 'On' }));
+        assert.isFalse(eligible(paths, { ...hunter, EstateEasmContextLoad: 'On' }));
+        assert.include(paths.item.content.query, 'not distinct externally exposed assets');
+        assert.include(find('estate_software_inventory_guidance').content.json, 'Cloud Security Explorer');
+        assert.include(find('estate_external_attack_surface_guidance').content.json,
+            'no EASM export schema or destination has been validated');
     });
 
     it('hides cost planning outside Assurance even when the cost tab remains selected', () => {
