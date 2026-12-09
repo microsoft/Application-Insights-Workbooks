@@ -320,8 +320,11 @@ describe('Defender for Cloud Estate', () => {
         assert.equal(workspaces.type, 2);
         assert.include(workspaces.query, 'selected = true');
         assert.include(workspaces.query, '| take 100');
+        assert.include(workspaces.query, 'substring(name, strlen(name) - 6, 6)');
+        assert.include(workspaces.query, 'substring(subscriptionId, 0, 8)');
         assert.deepEqual(workspaces.crossComponentResources, ['{subscriptions}']);
         assert.include(workspaces.description, 'Clear the selection for None');
+        assert.include(workspaces.description, 'Long workspace names are abbreviated');
         assert.deepEqual(find('estate_company_views').content.links.map(link => link.subTarget),
             ['briefing', 'priorities', 'incidents', 'assurance', 'zerotrust']);
         const executive = entries.filter(({ ancestors }) => ancestors.some(a => a.name === 'estate_executive_workspace'));
@@ -631,6 +634,12 @@ describe('Defender for Cloud Estate', () => {
         const source = find('estate_company_incident_source').content.parameters;
         assert.equal(source.length, 1);
         assert.equal(source[0].name, 'EstateExecutiveIncidentCohort');
+        const staleWorkspaceCopy = entries.some(({ item }) => {
+            const copy = item.content && item.content.json;
+            return typeof copy === 'string' &&
+                /separately selected(?: Sentinel)? workspace|select one Sentinel Log Analytics workspace/i.test(copy);
+        });
+        assert.isFalse(staleWorkspaceCopy);
         assert.isFalse(entries.some(({ item }) => item.name === 'estate_company_incident_scope_validation'));
         const noWorkspace = entries.find(({ item }) => item.name === 'estate_company_incident_scope_prompt');
         assert.deepEqual(noWorkspace.item.conditionalVisibility,
