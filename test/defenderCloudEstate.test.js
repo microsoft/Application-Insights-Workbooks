@@ -631,9 +631,8 @@ describe('Defender for Cloud Estate', () => {
     });
 
     it('uses the global workspace scope for executive incidents and keeps evidence opt-in', () => {
-        const source = find('estate_company_incident_source').content.parameters;
-        assert.equal(source.length, 1);
-        assert.equal(source[0].name, 'EstateExecutiveIncidentCohort');
+        assert.include(find('estate_company_incident_source').content.json, 'global **Log Analytics workspaces**');
+        assert.notInclude(JSON.stringify(workbook), 'EstateExecutiveIncidentCohort');
         const staleWorkspaceCopy = entries.some(({ item }) => {
             const copy = item.content && item.content.json;
             return typeof copy === 'string' &&
@@ -670,7 +669,7 @@ describe('Defender for Cloud Estate', () => {
             assert.include(content.query, 'arg_max(TimeGenerated, *) by TenantId, IncidentName');
             assert.include(content.query, 'set_has_element(Products, "Azure Security Center")');
             assert.isBelow(content.query.indexOf('arg_max(TimeGenerated, *)'),
-                content.query.indexOf('where "{EstateExecutiveIncidentCohort:escape}"'));
+                content.query.indexOf('| where set_has_element(Products'));
             const entry = entries.find(({ item }) => item.name === name);
             assert.include(entry.ancestors.map(item => item.name), 'estate_company_incident_selected');
         }
@@ -926,9 +925,8 @@ describe('Defender for Cloud Estate', () => {
         assert.include(find('estate_response_alert_age').content.query, 'Unknown / invalid timestamp');
         assert.include(find('estate_response_alert_age').content.query, 'GeneratedUtc <= now()');
         assert.include(find('estate_response_oldest_alerts').content.query, '| take 100');
-        const source = find('estate_response_source').content.parameters;
-        assert.equal(source.find(p => p.name === 'EstateIncidentCohort').value, 'dfc');
-        assert.equal(source.length, 1);
+        assert.include(find('estate_response_source').content.json, 'global **Log Analytics workspaces**');
+        assert.notInclude(JSON.stringify(workbook), 'EstateIncidentCohort');
         assert.isFalse(entries.some(({ item }) => item.name === 'estate_response_scope_validation'));
         assert.deepEqual(find('estate_response_scope_prompt').conditionalVisibility,
             { parameterName: 'EstateLogAnalyticsWorkspaces', comparison: 'isEqualTo', value: '' });
@@ -937,6 +935,9 @@ describe('Defender for Cloud Estate', () => {
         for (const name of ['estate_response_cohort_coverage', 'estate_response_closure_metrics',
             'estate_response_incident_backlog', 'estate_response_closed_incidents']) {
             assert.deepEqual(find(name).content.crossComponentResources, ['{EstateLogAnalyticsWorkspaces}'], name);
+            if (name !== 'estate_response_cohort_coverage') {
+                assert.include(find(name).content.query, '| where set_has_element(Products, "Azure Security Center")');
+            }
         }
         assert.equal(find('estate_response_load_metrics').content.loadType, 'explicit');
         const metrics = find('estate_response_closure_metrics').content;
