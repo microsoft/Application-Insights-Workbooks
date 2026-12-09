@@ -765,8 +765,12 @@ describe('Defender for Cloud Estate', () => {
         assert.isFalse(eligible(empty, withSelection));
         assert.isFalse(eligible(controls, withoutSelection));
         assert.isTrue(eligible(controls, withSelection));
-        const links = find('estate_company_comparison_detail_links').content.links;
+        const links = [...find('estate_company_comparison_alert_links').content.links,
+            ...find('estate_company_comparison_detail_links').content.links];
         const cases = [
+            ['high_alerts', 'HighAlerts', 'microsoft.security/locations/alerts', '| where Severity =~ "High"'],
+            ['critical_alerts', 'CriticalAlerts', 'microsoft.security/locations/alerts', '| where Severity =~ "Critical"'],
+            ['active_alerts', 'ActiveAlerts', 'microsoft.security/locations/alerts'],
             ['recommendations', 'UnhealthyAssessments', 'microsoft.security/assessments',
                 '| where tostring(properties.status.code) =~ "Unhealthy"'],
             ['paths', 'PathRecords', 'microsoft.security/attackpaths'],
@@ -794,6 +798,14 @@ describe('Defender for Cloud Estate', () => {
             assert.include(query, '| where subscriptionId =~ "{EstateReviewSubscription:escape}"', view);
             assert.include(query, `| where type =~ "${type}"`, view);
             if (filter) assert.include(query, filter, view);
+            if (view.endsWith('_alerts')) {
+                assert.include(query, '| where coalesce(tostring(properties.Status), tostring(properties.status)) =~ "Active"');
+                assert.include(query, 'coalesce(tostring(properties.Severity), tostring(properties.severity), "Not reported")');
+                assert.include(query, 'ReportedUrl startswith "https://"');
+                assert.equal(gridSettings.formatters.find(column => column.columnMatch === 'AlertUrl')
+                    .formatOptions.linkTarget, 'Url');
+            }
+            if (view === 'active_alerts') assert.notMatch(query, /\| where Severity =~/);
             assert.match(query, /\| take 100(?:\n|$)/, view);
             assert.isTrue(gridSettings.filter, view);
         }
@@ -1351,7 +1363,7 @@ describe('Defender for Cloud Estate', () => {
         assert.deepInclude(scoreBar.formatOptions, { min: 0, max: 100, palette: 'redGreen' });
         assert.equal(scoreBar.numberFormat.options.maximumFractionDigits, 1);
         assert.equal(scoreBar.numberFormat.emptyValCustomText, 'Not reported');
-        for (const [field, palette] of [['UrgentAlerts', 'red'], ['ActiveAlerts', 'blue']]) {
+        for (const [field, palette] of [['HighAlerts', 'red'], ['CriticalAlerts', 'red'], ['ActiveAlerts', 'blue']]) {
             const bar = comparison.gridSettings.formatters.find(column => column.columnMatch === field);
             assert.exists(bar, field);
             assert.equal(bar.formatter, 8, field);
@@ -1361,6 +1373,12 @@ describe('Defender for Cloud Estate', () => {
             assert.equal(bar.numberFormat.options.maximumFractionDigits, 0, field);
             assert.include(comparison.query, `${field} = coalesce(${field}, 0)`);
         }
+        assert.include(comparison.query, 'HighAlerts = countif(IsAlert and AlertStatus =~ "Active" and Severity =~ "High")');
+        assert.include(comparison.query, 'CriticalAlerts = countif(IsAlert and AlertStatus =~ "Active" and Severity =~ "Critical")');
+        assert.include(comparison.query, 'ActiveAlerts = countif(IsAlert and AlertStatus =~ "Active")');
+        assert.include(comparison.query, '| extend UrgentAlerts = HighAlerts + CriticalAlerts');
+        assert.include(comparison.query, '| order by UrgentAlerts desc');
+        assert.notInclude(comparison.gridSettings.labelSettings.map(column => column.columnId), 'UrgentAlerts');
         assert.include(find('estate_company_comparison_guide').content.json, 'Each count column scales separately');
         assert.include(comparison.query, 'ScorePercent = round(ScorePercent, 1)');
         assert.notMatch(comparison.query, /coalesce\(ScorePercent,\s*0/i);
