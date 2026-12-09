@@ -683,10 +683,36 @@ describe('Defender for Cloud Estate', () => {
         const current = find('estate_company_current_incidents').content.query;
         assert.isBelow(current.indexOf('arg_max(TimeGenerated, *)'), current.indexOf('where Status in~ ("New", "Active")'));
         assert.include(current, 'IncidentUrl startswith "https://"');
-        assert.include(current, '| take 10');
         assert.include(current, 'Products = strcat_array(Products, ", ")');
         assert.notInclude(current, 'TimestampState');
         assert.include(current, 'OpenHours = iff(ValidCreation, round((now() - CreatedTime) / 1h, 1), real(null))');
+    });
+
+    it('shows reported owner names and pages the first 100 open incidents in severity order', () => {
+        const current = find('estate_company_current_incidents');
+        const { gridSettings, query } = current.content;
+        assert.include(query, 'IncidentOwnerName = tostring(Owner.assignedTo)');
+        assert.notInclude(query, 'OwnerAssigned');
+        assert.deepEqual(gridSettings.labelSettings.find(column => column.columnId === 'IncidentOwnerName'),
+            { columnId: 'IncidentOwnerName', label: 'Incident owner name' });
+        const parameter = 'EstateCurrentIncidentPage';
+        const pageState = find('wkbk_main_param').content.parameters.find(p => p.name === parameter);
+        assert.equal(pageState.value, '1');
+        assert.isTrue(pageState.isGlobal);
+        assert.equal(gridSettings.rowLimit, 25);
+        assert.include(query, `let Page = toint("{${parameter}:escape}");`);
+        assert.include(query, '| order by SeverityRank desc, CreatedTime asc nulls last, IncidentName asc, TenantId asc\n' +
+            '| take 100\n| serialize RowIndex = row_number(0)\n| where RowIndex >= (Page - 1) * 25 and RowIndex < Page * 25');
+        const items = find('estate_company_incident_load').content.items;
+        const pagers = items.filter(item => item.name.startsWith(`${current.name}_page_`));
+        assert.lengthOf(pagers, 4);
+        for (const [index, targets] of [['1', '2'], ['1', '2', '3'], ['1', '2', '3', '4'], ['1', '3', '4']].entries()) {
+            const pager = pagers[index];
+            assert.deepEqual(pager.conditionalVisibility,
+                { parameterName: parameter, comparison: 'isEqualTo', value: String(index + 1) });
+            assert.deepEqual(pager.content.links.map(link => [link.linkTarget, link.cellValue, link.subTarget]),
+                targets.map(target => ['parameter', parameter, target]));
+        }
     });
 
     it('links incident numbers without showing a separate URL column', () => {
