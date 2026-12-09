@@ -698,6 +698,55 @@ describe('Defender for Cloud Estate', () => {
         assert.include(current, 'OpenHours = iff(ValidCreation, round((now() - CreatedTime) / 1h, 1), real(null))');
     });
 
+    it('visualizes incident workload and closure statistics without treating missing samples as zero', () => {
+        const tiles = find('estate_company_incident_metrics').content;
+        const chart = find('estate_company_incident_closure_chart').content;
+        const evidence = find('estate_company_incident_evidence').content;
+        assert.equal(tiles.visualization, 'tiles');
+        assert.equal(tiles.tileSettings.leftContent.columnMatch, 'Count');
+        assert.include(tiles.query, '| where ObservedIncidents > 0');
+        for (const [label, field, order] of [
+            ['New / Active', 'OpenIncidents', 1],
+            ['High / Critical open', 'HighCriticalOpen', 2],
+            ['Open without owner ID / UPN', 'UnassignedOpen', 3]
+        ]) {
+            assert.include(tiles.query, `pack("Label", "${label}", "Count", ${field}, "SortOrder", ${order})`);
+        }
+        assert.equal(chart.visualization, 'barchart');
+        assert.deepEqual(chart.chartSettings.yAxis, ['Hours']);
+        assert.equal(chart.chartSettings.ySettings.min, 0);
+        assert.include(chart.query, '| where ValidClosureSamples > 0');
+        for (const [label, field, order] of [
+            ['Median', 'MedianClosureHours', 1],
+            ['Mean', 'MeanClosureHours', 2],
+            ['P90', 'P90ClosureHours', 3]
+        ]) {
+            assert.include(chart.query, `pack("Statistic", "${label}", "Hours", ${field}, "SortOrder", ${order})`);
+        }
+        assert.include(chart.noDataMessage, 'not a zero-hour result');
+        const commonQuery = tiles.query.split('\n| where ObservedIncidents > 0')[0];
+        for (const content of [chart, evidence]) {
+            assert.isTrue(content.query.startsWith(commonQuery + '\n'));
+            assert.deepEqual(content.crossComponentResources, tiles.crossComponentResources);
+            assert.deepEqual(content.timeContext, tiles.timeContext);
+        }
+        for (const field of ['ObservedIncidents', 'ValidClosureSamples', 'InvalidClosedTimestamps',
+            'LatestObservedUpdateUtc']) {
+            assert.include(evidence.query.split('\n| project ContextRows =')[1], field);
+        }
+        assert.equal(evidence.gridSettings.rowLimit, 4);
+        const missingScope = {
+            EstateActiveWorkspace: 'executive', EstateActiveExecutiveView: 'incidents',
+            EstateLogAnalyticsWorkspaces: ''
+        };
+        for (const name of ['estate_company_incident_closure_chart', 'estate_company_incident_evidence']) {
+            const entry = entries.find(({ item }) => item.name === name);
+            assert.isFalse(eligible(entry, missingScope));
+            assert.include(entry.ancestors.map(item => item.name), 'estate_company_incident_load');
+        }
+        assert.include(find('estate_company_incident_visuals_note').content.json, 'Workload tiles overlap');
+    });
+
     it('shows reported owner names and pages the first 100 open incidents in severity order', () => {
         const current = find('estate_company_current_incidents');
         const { gridSettings, query } = current.content;
