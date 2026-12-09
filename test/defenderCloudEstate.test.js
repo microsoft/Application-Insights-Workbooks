@@ -765,8 +765,10 @@ describe('Defender for Cloud Estate', () => {
         assert.isFalse(eligible(empty, withSelection));
         assert.isFalse(eligible(controls, withoutSelection));
         assert.isTrue(eligible(controls, withSelection));
-        const links = [...find('estate_company_comparison_alert_links').content.links,
-            ...find('estate_company_comparison_detail_links').content.links];
+        const alertLinks = find('estate_company_comparison_alert_links').content.links;
+        assert.deepEqual(alertLinks.map(link => link.subTarget), ['critical_alerts', 'high_alerts', 'active_alerts']);
+        assert.match(comparison.query, /\| project Subscription, subscriptionId, ScorePercent = round\(ScorePercent, 1\),\s+CriticalAlerts, HighAlerts, ActiveAlerts,/);
+        const links = [...alertLinks, ...find('estate_company_comparison_detail_links').content.links];
         const cases = [
             ['high_alerts', 'HighAlerts', 'microsoft.security/locations/alerts', '| where Severity =~ "High"'],
             ['critical_alerts', 'CriticalAlerts', 'microsoft.security/locations/alerts', '| where Severity =~ "Critical"'],
