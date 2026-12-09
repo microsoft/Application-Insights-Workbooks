@@ -837,6 +837,22 @@ describe('Defender for Cloud Estate', () => {
         })));
     });
 
+    it('keeps the BISO portfolio review in Executive without requiring guides or AI prompts', () => {
+        const review = entries.find(({ item }) => item.name === 'estate_company_biso_review');
+        const context = { EstateProfile: 'executive', EstateLeadershipView: 'briefing',
+            ShowAiPrompts: 'Off', ShowAdditionalInformation: 'Off' };
+        assert.isTrue(eligible(review, resolve(context)));
+        for (const profile of ['hunter', 'manager']) {
+            assert.isFalse(eligible(review, resolve({ ...context, EstateProfile: profile,
+                EstateWorkspace: 'executive', EstateExecutiveView: 'briefing' })));
+        }
+        assert.isFalse(eligible(review, resolve({ ...context, EstateLeadershipView: 'incidents' })));
+        assert.include(review.item.content.json, 'Global subscription scope is not an application portfolio');
+        assert.include(review.item.content.json, 'does not automatically map resources to applications');
+        assert.include(review.item.content.json, 'not proof of exploitation, outage or data loss');
+        assert.include(review.item.content.json, 'The workbook does not assign work or approve risk');
+    });
+
     it('shows an Executive Action priorities field guide independently of AI prompts', () => {
         const guide = entries.find(({ item }) => item.name === 'estate_company_actions_guide');
         const actions = entries.find(({ item }) => item.name === 'estate_company_actions');
