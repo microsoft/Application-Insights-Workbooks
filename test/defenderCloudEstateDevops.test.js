@@ -104,16 +104,17 @@ describe('Defender for Cloud Estate DevOps source integration', () => {
             assert.include(coverage.query, 'HealthyResources = countif(HealthyStatusRows > 0 and UnhealthyStatusRows == 0 and OtherStatusRows == 0)');
             assert.include(coverage.query, 'UnhealthyResources = countif(UnhealthyStatusRows > 0 and HealthyStatusRows == 0 and OtherStatusRows == 0)');
             assert.include(coverage.query, 'OtherOrConflictingStatusResources');
-            assert.include(coverage.query, 'HealthyOfAssessed = strcat');
-            assert.include(coverage.query, '| project Source, HealthyOfAssessed, HealthyResources, UnhealthyResources, OtherOrConflictingStatusResources, AssessedResources');
+            assert.notInclude(coverage.query, 'HealthyOfAssessed');
+            assert.include(coverage.query,
+                '| project Source, HealthyResources, UnhealthyResources, OtherOrConflictingStatusResources, AssessedResources');
             assert.notInclude(coverage.query, 'OtherOrUnreportedStatusResources');
-            assert.deepEqual(coverage.gridSettings.labelSettings.find(label =>
-                label.columnId === 'OtherOrConflictingStatusResources'), {
-                columnId: 'OtherOrConflictingStatusResources',
-                label: 'Other, conflicting or unreported status'
-            });
             assert.deepEqual(coverage.crossComponentResources, ['{subscriptions}']);
-            assert.equal(coverage.visualization, 'table');
+            assert.equal(coverage.visualization, 'barchart');
+            assert.deepEqual(coverage.chartSettings, {
+                xAxis: 'Source',
+                yAxis: ['HealthyResources', 'UnhealthyResources', 'OtherOrConflictingStatusResources'],
+                showLegend: true
+            });
             if (searchParameter) {
                 assert.include(risk.query, `{${searchParameter}:escape}`);
                 assert.include(coverage.query, `{${searchParameter}:escape}`);
