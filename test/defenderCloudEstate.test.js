@@ -689,6 +689,19 @@ describe('Defender for Cloud Estate', () => {
         assert.include(current, 'OpenHours = iff(ValidCreation, round((now() - CreatedTime) / 1h, 1), real(null))');
     });
 
+    it('links incident numbers without showing a separate URL column', () => {
+        for (const name of ['estate_company_current_incidents', 'estate_response_closed_incidents']) {
+            const { gridSettings, query } = find(name).content;
+            assert.include(query, 'IncidentUrl = iff(IncidentUrl startswith "https://", IncidentUrl, "")', name);
+            assert.deepEqual(gridSettings.labelSettings.find(column => column.columnId === 'IncidentNumber'),
+                { columnId: 'IncidentNumber', label: 'Incident number' }, name);
+            assert.deepEqual(gridSettings.formatters.find(column => column.columnMatch === 'IncidentNumber'),
+                { columnMatch: 'IncidentNumber', formatter: 1, formatOptions: { linkTarget: 'Url', linkColumn: 'IncidentUrl' } }, name);
+            assert.deepEqual(gridSettings.formatters.find(column => column.columnMatch === 'IncidentUrl'),
+                { columnMatch: 'IncidentUrl', formatter: 5 }, name);
+        }
+    });
+
     it('offers native AI interpretation without automatic model calls or an invented assessment', () => {
         assert.deepEqual(find('estate_company_ai_assistance').conditionalVisibility,
             { parameterName: 'ShowAiPrompts', comparison: 'isEqualTo', value: 'On' });
