@@ -684,6 +684,7 @@ describe('Defender for Cloud Estate', () => {
         assert.isBelow(current.indexOf('arg_max(TimeGenerated, *)'), current.indexOf('where Status in~ ("New", "Active")'));
         assert.include(current, 'IncidentUrl startswith "https://"');
         assert.include(current, '| take 10');
+        assert.include(current, 'Products = strcat_array(Products, ", ")');
     });
 
     it('offers native AI interpretation without automatic model calls or an invented assessment', () => {
@@ -961,6 +962,9 @@ describe('Defender for Cloud Estate', () => {
         assert.include(closed.query, 'ClosedTime between (ago(30d) .. now())');
         assert.include(closed.query, 'IncidentUrl startswith "https://"');
         assert.include(closed.query, '| take 100');
+        assert.include(closed.query, 'Products = strcat_array(Products, ", ")');
+        assert.equal(closed.gridSettings.labelSettings.find(({ columnId }) => columnId === 'Products').label,
+            'Product names');
     });
 
     it('keeps unmeasured Zero Trust areas explicit alongside native checks', () => {
