@@ -547,23 +547,48 @@ describe('Defender for Cloud Estate', () => {
 
     it('loads only the chosen Log Analytics section after workspace scope validation', () => {
         const pane = find('estate_log_diagnostics');
-        const [picker, section] = find('estate_log_diagnostics_controls').content.parameters;
+        const [selection, section, search] = find('estate_log_diagnostics_controls').content.parameters;
         const [validated] = find('estate_log_diagnostics_validate').content.parameters;
-        assert.isNotTrue(picker.multiSelect);
-        for (const parameter of [picker, validated]) {
-            assert.deepEqual(parameter.crossComponentResources, ['{subscriptions}']);
-            assert.include(parameter.query, 'type =~ "microsoft.operationalinsights/workspaces"');
-            assert.include(parameter.query, 'subscriptionId in~ (dynamic([{subscriptions}]))');
-        }
-        assert.include(validated.query, `where id =~ "{${picker.name}:escape}"`);
+        assert.isTrue(selection.isGlobal);
+        assert.isTrue(selection.isHiddenWhenLocked);
+        assert.equal(selection.value, '');
+        assert.deepEqual(validated.crossComponentResources, ['{subscriptions}']);
+        assert.include(validated.query, 'type =~ "microsoft.operationalinsights/workspaces"');
+        assert.include(validated.query, 'subscriptionId in~ (dynamic([{subscriptions}]))');
+        assert.include(validated.query, `where id =~ "{${selection.name}:escape}"`);
         assert.include(validated.query, 'iff(Matches == 1, tostring(Ids[0]), "")');
+        const inventory = find('estate_log_diagnostics_inventory').content;
+        const count = find('estate_log_diagnostics_inventory_count').content;
+        assert.deepEqual(inventory.exportedParameters, [{
+            fieldName: 'WorkspaceId', parameterName: selection.name, parameterType: 1, defaultValue: ''
+        }]);
+        for (const content of [inventory, count]) {
+            assert.deepEqual(content.crossComponentResources, ['{subscriptions}']);
+            assert.include(content.query, 'subscriptionId in~ (dynamic([{subscriptions}]))');
+            assert.include(content.query, `{${search.name}:escape}`);
+        }
+        assert.equal(inventory.query.split('\n| project Workspace =')[0],
+            count.query.split('\n| summarize MatchingWorkspaces')[0]);
+        assert.include(inventory.query, '| take 1000');
+        assert.equal(inventory.gridSettings.rowLimit, 1000);
+        for (const property of ['properties.retentionInDays', 'properties.workspaceCapping.dailyQuotaGb',
+            'properties.sku.name', 'properties.publicNetworkAccessForQuery',
+            'properties.features.enableLogAccessUsingOnlyResourcePermissions']) {
+            assert.include(inventory.query, property);
+        }
         const views = {
             workspace: ['workspace_settings'],
             tables: ['tables'],
             collection: ['dcrs', 'exports'],
             usage: ['usage_trend', 'usage_tables']
         };
-        const panels = entries.filter(({ item, ancestors }) => item.type === 3 && ancestors.includes(pane));
+        const detail = find('estate_log_diagnostics_validated');
+        const panels = entries.filter(({ item, ancestors }) => item.type === 3 && ancestors.includes(detail));
+        for (const name of ['estate_log_diagnostics_inventory', 'estate_log_diagnostics_inventory_count']) {
+            const entry = entries.find(e => e.item.name === name);
+            assert.include(entry.ancestors, pane);
+            assert.notInclude(entry.ancestors, detail);
+        }
         const state = resolve({ EstateProfile: 'hunter', EstateWorkspace: 'diagnostics', EstateDiagnosticsView: 'logs' });
         const workspaceId = '/subscriptions/a/resourceGroups/g/providers/Microsoft.OperationalInsights/workspaces/w';
         const links = find('estate_log_diagnostics_tabs').content.links;
@@ -772,7 +797,7 @@ describe('Defender for Cloud Estate', () => {
         assert.isTrue(eligible(actions, noTips));
         assert.isTrue(eligible(heading, noTips));
         assert.include(guide.item.content.json, '100-row queue limit');
-        assert.include(guide.item.content.json, 'Clear focus');
+        assert.include(heading.item.content.json, 'deselect the row in **Subscription comparison**');
         assert.isFalse(eligible(guide, resolve({
             ...context, EstateLeadershipView: 'briefing', ShowAdditionalInformation: 'On'
         })));
@@ -1343,13 +1368,12 @@ describe('Defender for Cloud Estate', () => {
         assert.include(find('estate_company_priority_counts').content.query,
             'subscriptionId =~ "{EstateActiveReviewSubscription:escape}"');
         assert.notInclude(find('estate_manager_priority_counts').content.query, 'EstateActiveReviewSubscription');
-        const clearFocus = find('estate_company_clear_focus').content;
-        const clearAlert = find('estate_clear_alert').content;
-        assert.equal(clearFocus.links[0].cellValue, 'EstateReviewSubscription');
-        assert.equal(clearFocus.links[0].linkTarget, 'parameter');
-        assert.equal(clearFocus.links[0].subTarget, 'All');
-        assert.equal(clearFocus.style, clearAlert.style);
-        assert.equal(clearFocus.links[0].style, clearAlert.links[0].style);
+        assert.isFalse(entries.some(({ item }) => ['estate_company_clear_focus',
+            'estate_company_priorities_search'].includes(item.name)));
+        for (const name of ['estate_company_priority_counts', 'estate_company_priorities',
+            'estate_company_priorities_evidence']) {
+            assert.notInclude(find(name).content.query, 'EstateCompanyPrioritySearch');
+        }
         const outsideExecutive = entries.filter(({ ancestors }) =>
             !ancestors.some(a => a.name === 'estate_executive_workspace'));
         assert.isFalse(outsideExecutive.some(({ item }) =>
@@ -1452,17 +1476,23 @@ describe('Defender for Cloud Estate', () => {
         }
     });
 
-    it('applies remediation keywords to the matching count, page and exact selected record', () => {
+    it('keeps recommendation selection scoped while retaining Manager keyword filtering', () => {
         for (const [prefix, stem] of [['estate_manager', 'EstateManagerPriority'],
             ['estate_company', 'EstateCompanyPriority']]) {
             const count = find(`${prefix}_priority_counts`).content.query;
             const grid = find(`${prefix}_priorities`).content;
             const evidence = find(`${prefix}_priorities_evidence`);
             const search = `Recommendation contains "{${stem}Search:escape}"`;
-            assert.isBelow(count.indexOf(search), count.indexOf('| summarize MatchingRecords'));
-            assert.include(count, search);
-            assert.include(grid.query, search);
-            assert.include(evidence.content.query, search);
+            if (prefix === 'estate_manager') {
+                assert.include(count, search);
+                assert.isBelow(count.indexOf(search), count.indexOf('| summarize MatchingRecords'));
+                assert.include(grid.query, search);
+                assert.include(evidence.content.query, search);
+            } else {
+                assert.notInclude(count, search);
+                assert.notInclude(grid.query, search);
+                assert.notInclude(evidence.content.query, search);
+            }
             assert.equal(grid.exportParameterName, `${stem}Selection`);
             assert.include(find(`${prefix}_priorities_browse`).content.items, evidence);
             assert.deepEqual(evidence.content.crossComponentResources, ['{subscriptions}']);
