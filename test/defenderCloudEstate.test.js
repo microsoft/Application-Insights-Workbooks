@@ -747,11 +747,24 @@ describe('Defender for Cloud Estate', () => {
             { fieldName: '', parameterName: 'EstateComparisonRow', parameterType: 1, defaultValue: '{}' }
         ]);
         const entriesInOrder = find('estate_company_subscription_drilldown').content.items.map(item => item.name);
-        assert.equal(entriesInOrder[entriesInOrder.indexOf('estate_company_subscriptions') + 1],
-            'estate_company_comparison_details');
+        const detailsStart = entriesInOrder.indexOf('estate_company_subscriptions') + 1;
+        assert.deepEqual(entriesInOrder.slice(detailsStart, detailsStart + 3),
+            ['estate_company_comparison_details_heading', 'estate_company_comparison_details_empty',
+                'estate_company_comparison_details']);
 
         const hunter = { EstateProfile: 'hunter', EstateWorkspace: 'executive', EstateExecutiveView: 'briefing' };
         const selected = { ...hunter, EstateReviewSubscription: 'selected-subscription' };
+        const [heading, empty, controls] = ['estate_company_comparison_details_heading',
+            'estate_company_comparison_details_empty', 'estate_company_comparison_detail_links']
+            .map(name => entries.find(({ item }) => item.name === name));
+        const withoutSelection = resolve(hunter);
+        const withSelection = resolve(selected);
+        assert.isTrue(eligible(heading, withoutSelection));
+        assert.isTrue(eligible(heading, withSelection));
+        assert.isTrue(eligible(empty, withoutSelection));
+        assert.isFalse(eligible(empty, withSelection));
+        assert.isFalse(eligible(controls, withoutSelection));
+        assert.isTrue(eligible(controls, withSelection));
         const links = find('estate_company_comparison_detail_links').content.links;
         const cases = [
             ['recommendations', 'UnhealthyAssessments', 'microsoft.security/assessments',
