@@ -595,8 +595,52 @@ describe('Defender for Cloud Estate', () => {
         assert.notInclude(comparison.gridSettings.labelSettings.map(column => column.columnId),
             'ComplianceEvidence');
         assert.isTrue(comparison.gridSettings.filter);
-        assert.equal(comparison.exportFieldName, 'subscriptionId');
-        assert.equal(comparison.exportParameterName, 'EstateReviewSubscription');
+    });
+
+    it('shows only the requested evidence table for the selected comparison row', () => {
+        const comparison = find('estate_company_subscriptions').content;
+        assert.deepEqual(comparison.exportedParameters, [
+            { fieldName: 'subscriptionId', parameterName: 'EstateReviewSubscription', parameterType: 1, defaultValue: 'All' },
+            { fieldName: '', parameterName: 'EstateComparisonRow', parameterType: 1, defaultValue: '{}' }
+        ]);
+        const entriesInOrder = find('estate_company_subscription_drilldown').content.items.map(item => item.name);
+        assert.equal(entriesInOrder[entriesInOrder.indexOf('estate_company_subscriptions') + 1],
+            'estate_company_comparison_details');
+
+        const hunter = { EstateProfile: 'hunter', EstateWorkspace: 'executive', EstateExecutiveView: 'briefing' };
+        const selected = { ...hunter, EstateReviewSubscription: 'selected-subscription' };
+        const links = find('estate_company_comparison_detail_links').content.links;
+        const cases = [
+            ['recommendations', 'UnhealthyAssessments', 'microsoft.security/assessments',
+                '| where tostring(properties.status.code) =~ "Unhealthy"'],
+            ['paths', 'PathRecords', 'microsoft.security/attackpaths'],
+            ['standards', 'FailingStandards', 'microsoft.security/regulatorycompliancestandards',
+                '| where tolong(properties.failedControls) > 0']
+        ];
+        for (const [view, field, type, filter] of cases) {
+            const link = links.find(link => link.subTarget === view);
+            assert.exists(link, view);
+            assert.equal(link.linkTarget, 'parameter', view);
+            assert.equal(link.cellValue, 'EstateComparisonDetailView', view);
+            assert.include(link.linkLabel, `{EstateComparisonRow:$.${field}}`, view);
+            const entry = entries.find(({ item }) => item.name === `estate_company_comparison_${view}`);
+            assert.isFalse(eligible(entry, resolve(selected)), 'no detail before choosing a count');
+            assert.isFalse(eligible(entry, resolve({ ...hunter, EstateComparisonDetailView: view })),
+                'no detail after clearing scope');
+            for (const [otherView] of cases) {
+                assert.equal(eligible(entry, resolve({ ...selected, EstateComparisonDetailView: otherView })),
+                    view === otherView, otherView);
+            }
+            assert.isFalse(eligible(entry, resolve({ ...selected, EstateProfile: 'executive',
+                EstateComparisonDetailView: view })), 'technical drilldown stays in Hunter');
+            const { query, crossComponentResources, gridSettings } = entry.item.content;
+            assert.deepEqual(crossComponentResources, ['{subscriptions}'], view);
+            assert.include(query, '| where subscriptionId =~ "{EstateReviewSubscription:escape}"', view);
+            assert.include(query, `| where type =~ "${type}"`, view);
+            if (filter) assert.include(query, filter, view);
+            assert.match(query, /\| take 100(?:\n|$)/, view);
+            assert.isTrue(gridSettings.filter, view);
+        }
     });
 
     it('shows the CISO field guide only on the overview without hiding the scope or evidence when off', () => {
@@ -1165,8 +1209,6 @@ describe('Defender for Cloud Estate', () => {
         assert.include(comparison.query, 'ScorePercent = round(ScorePercent, 1)');
         assert.notMatch(comparison.query, /coalesce\(ScorePercent,\s*0/i);
         assert.include(comparison.query, '| take 100');
-        assert.equal(comparison.exportParameterName, 'EstateReviewSubscription');
-        assert.equal(comparison.exportDefaultValue, 'All');
         assert.include(find('estate_company_signals').content.query, 'No records returned - validate coverage');
         for (const name of ['estate_company_alert_mix', 'estate_company_recommendation_mix']) {
             assert.include(find(name).content.query, 'Other / not reported');
