@@ -591,13 +591,18 @@ describe('Defender estate overview', function () {
         assert.match(content.query, /ReportedUrl = tostring\(properties\.links\.azurePortal\)/);
         assert.match(content.query, /Report(?:edUrl) matches regex '\(\?i\)\^https:\/\/portal\[\.\]azure\[\.\]\(com\|us\|cn\)\(\[\/\?#\]\|\$\)'/);
         assert.match(content.query, /Report(?:edUrl) matches regex '\(\?i\)\^portal\[\.\]azure\[\.\]\(com\|us\|cn\)\(\[\/\?#\]\|\$\)', strcat\("https:\/\/", ReportedUrl\), ""/);
-        assert.match(content.query, /\| project Recommendation, Risk, Severity, RecommendationUrl,/);
+        assert.match(content.query, /\| project Recommendation, Risk, Severity, RecommendationUrl(?:\n|$)/);
         assert.ok(content.gridSettings.labelSettings.some(label =>
             label.columnId === 'RecommendationUrl' && label.label === 'Investigate recommendation'));
         const formatter = content.gridSettings.formatters.find(f => f.columnMatch === 'RecommendationUrl');
         assert.strictEqual(formatter.formatter, 13);
         assert.strictEqual(formatter.formatOptions.linkTarget, 'Url');
         assert.strictEqual(formatter.formatOptions.linkLabel, 'Investigate recommendation');
+        assert.doesNotMatch(content.query, /ReportedResourceId|ResourceId|StatusDescription|properties\.status\.description/);
+        assert.ok(!content.gridSettings.labelSettings.some(label =>
+            label.label === 'Reported status details' || label.label === 'Resource'));
+        assert.ok(!content.gridSettings.formatters.some(formatter =>
+            formatter.columnMatch === 'Resource' || formatter.columnMatch === 'ResourceId'));
     });
 
     it('replaces the subscription comparison Path ID with an external path investigation link', function () {
