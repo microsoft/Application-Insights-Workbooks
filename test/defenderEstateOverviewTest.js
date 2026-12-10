@@ -366,4 +366,19 @@ describe('Defender estate overview', function () {
         assert.strictEqual(formatter.formatOptions.linkTarget, 'Url');
         assert.strictEqual(formatter.formatOptions.linkLabel, 'Investigate recommendation');
     });
+
+    it('replaces the subscription comparison Path ID with an external path investigation link', function () {
+        const content = loadWorkbookItems().get('estate_company_comparison_paths').content;
+        assert.match(content.query, /PathUrl = iff\(isnotempty\(PathType\) and isnotempty\(name\),/);
+        assert.match(content.query, /AttackPathType\.ReactView\/attackPathType\/",\s*url_encode_component\(PathType\), "\/attackPathTypeName\/", url_encode_component\(AttackPath\),\s*"\/attackPathId\/", url_encode_component\(name\)\), ""\)/);
+        assert.doesNotMatch(content.query, /PathId =/);
+        assert.ok(content.gridSettings.labelSettings.some(label =>
+            label.columnId === 'PathUrl' && label.label === 'Investigate path'));
+        const formatter = content.gridSettings.formatters.find(f => f.columnMatch === 'PathUrl');
+        assert.strictEqual(formatter.formatter, 13);
+        assert.deepStrictEqual(formatter.formatOptions, {
+            linkTarget: 'Url',
+            linkLabel: 'Investigate path'
+        });
+    });
 });
