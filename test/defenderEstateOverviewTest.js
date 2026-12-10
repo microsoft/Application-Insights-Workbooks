@@ -605,6 +605,14 @@ describe('Defender estate overview', function () {
             formatter.columnMatch === 'Resource' || formatter.columnMatch === 'ResourceId'));
     });
 
+    it('shows failed, passed, and skipped counts without a redundant standard state column', function () {
+        const content = loadWorkbookItems().get('estate_company_comparison_standards').content;
+        assert.match(content.query, /Failed = tolong\(properties\.failedControls\)/);
+        assert.match(content.query, /Passed = tolong\(properties\.passedControls\)/);
+        assert.match(content.query, /Skipped = tolong\(properties\.skippedControls\)/);
+        assert.doesNotMatch(content.query, /\bState\b|properties\.state/);
+    });
+
     it('replaces the subscription comparison Path ID with an external path investigation link', function () {
         const content = loadWorkbookItems().get('estate_company_comparison_paths').content;
         assert.match(content.query, /PathUrl = iff\(isnotempty\(PathType\) and isnotempty\(name\),/);
