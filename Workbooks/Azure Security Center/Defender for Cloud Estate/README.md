@@ -8,7 +8,7 @@ The workbook uses original artwork for this project. The Ninja Cat mascot and pr
 
 - **Security Hunter** — security investigations, alerts, attack paths, findings, Secure Score, vulnerability and connected-estate views, diagnostics, and assurance. Its **Security Manager** navigation link switches the selected profile to Security Manager.
 - **Security Manager** — operational posture and remediation, vulnerability management, compliance, Zero Trust evidence, and core diagnostics.
-- **Executive** — CISO overview, action priorities, incident evidence, assurance, Zero Trust summary, and vulnerability exposure.
+- **Executive** — Executive overview, action priorities, incident evidence, assurance, Zero Trust summary, and vulnerability exposure.
 - **Executive application portfolio** — BISO engagement guidance, application groups based on an Azure resource tag, and a posture what-if for configuration and vulnerability remediation assumptions.
 
 The profile selector changes navigation and query eligibility, not access or subscription scope. The workbook is a current reported-data view, not a complete inventory, independent audit, or business-impact assessment. Missing or inaccessible evidence must not be interpreted as healthy.
@@ -17,17 +17,86 @@ The profile selector changes navigation and query eligibility, not access or sub
 
 The workbook starts with the subscriptions available in the Azure portal’s current scope. Review **Subscriptions** before interpreting results. Azure Lighthouse subscriptions may be available when delegated and exposed in the portal; select the intended subscriptions explicitly. The workbook does not switch directories, create delegations, grant access, or guarantee single-tenant scope when **All** includes delegated subscriptions.
 
-Use **Reset listed filters** below the scope controls to restore defaults and page 1 in Alerts, Findings, and the CVE explorer, including the CVE keyword. The Manager remediation queue and Zero Trust configuration filters are not included; restore those controls individually. The header reset clearing the CVE keyword was verified in the test tenant.
+Secure Score uses the global **Subscriptions** picker for subscription scores, controls, and exported history. The subscription scorecard summarizes reporting coverage, subscriptions without a valid score, and the observed weighted score in three tiles above the per-subscription detail table. Choosing a Log Analytics export workspace does not change the subscription scope.
 
-Resets do not target subscriptions, Log Analytics workspaces, or the profile. Grid search, row selection, and filters in other views are separate. Changing scope does not clear local filter inputs. A saved page applies only when its filters and subscription scope match; the Executive incident list also checks the Log Analytics workspace selection. **Diagnostics → Filter guide** lists the defaults and shows the current global scope.
+The **Global trend time range** controls Defender alert activity, Secure Score daily and control history, weekly compliance history, and Log Analytics workspace usage. It defaults to 7 days; choose 7, 14 or 30 UTC dates including today, or 3 or 6 calendar months through today. The **Default items** entry is hidden. Longer ranges require retained source data. The first compliance week may be partial. Current-state tables, 7/30-day score comparisons, incident cohorts and explicitly fixed diagnostic windows remain independent.
 
-Set the application ID tag key in **Executive → CISO overview → Load Executive portfolio evidence and what-if**. The default is `ApplicationId`; the tag key must match its exact casing. A resource without a matching, nonblank tag is **Unmapped**. Verify your resource tags and authoritative application inventory before using the rollup as portfolio coverage. Counts represent unhealthy assessment records, not unique vulnerabilities, assets, or applications.
+Use **Reset all local filters** below the scope controls to restore defaults, page 1 and drilldown selections in Alerts, Findings, CVE, Executive and Manager queues; scope, profile, tabs and global trend range stay. Use **Reset workbook (includes scope)** to also return the trend range to 7 days, Subscriptions and Log Analytics workspaces to All, the Security Hunter profile, tabs and toggles; this can query every accessible subscription and workspace. The workbook reset actions explicitly export **7 days** as the time-range default, including when a tile selection is cleared, and switch the active reset action only after the other defaults. Grid search boxes, sort, row checkmarks, and Zero Trust, Coverage, Compliance and Cost pickers are not reset. The currently applied test-tenant version still failed to return the range to 7 days from 14 days; reapply the latest source and verify the reset before relying on it.
+
+Changing scope does not clear local filter inputs. A saved page applies only when its filters and subscription scope match; the Executive incident list also checks the Log Analytics workspace selection. **Diagnostics → Filter guide** lists the defaults and shows the current global scope.
+
+In **Alerts**, **View details** opens a context pane with the reported description, remediation, entities, resource identifiers and additional alert properties. **Reported entities** previews the first entry and indicates when more are available. To inspect parsed entries or open reported Azure resources, select the row and load **Entity and resource links**. The optional table shows up to 250 entries in source order, distinguishes RBAC metadata and unrecognized entries from named entities, and opens source fields through **View source entry**. Entry counts are not affected-resource counts; resource links require a reported Azure ID. Opening the pane does not itself select the row.
+
+In **Findings → ATT&CK-mapped assessment posture → Techniques**, search and select a reported technique to see its assessment records and separately reported alerts. Alert matching uses explicitly reported technique and subtechnique IDs, not inferred resource relationships. No mapped alerts does not mean no detection coverage. Use Microsoft Sentinel's MITRE view for workspace-specific active and simulated rules and incident trends; workbook selections do not carry over.
+
+In **Action priorities**, select a recurring recommendation to see up to 250 unhealthy assessment records, with reported status, remediation, Azure resource IDs and supported service-reported recommendation links. The separate distinct Azure ID count is capped at 1,000 and excludes missing and non-Azure IDs. Load **Resource-first recommendation review** to select a reported Azure ID and review its unhealthy records. These records and IDs are not Defender's exposed-asset totals.
+
+**Executive overview** includes an initiative crosswalk, repeated attack-path names and a vulnerability evidence snapshot. Vulnerability tiles count unhealthy assessment records with reported Critical, High or positive exploit signals; categories can overlap, at most 50 CVEs per assessment are examined, and missing CVE lists are excluded. They are not unique CVEs, affected-asset counts or the initiative's risk-based score.
+
+**Assurance & inventory → DevOps evidence** groups reported repository and GitLab project records by connector, organization and project, with onboarding states. Organizations or projects with no reported child records are not included. Onboarding is not scan success or coverage. Pipeline inventory, scan freshness, repository-level finding presence and repository-to-runtime mapping remain unassessed; use the linked Defender guidance rather than inferring them from names.
+
+Set the application ID tag key in **Executive → Executive overview → Load Executive portfolio evidence and what-if**. The default is `ApplicationId`; the tag key must match its exact casing. A resource without a matching, nonblank tag is **Unmapped**. Verify your resource tags and authoritative application inventory before using the rollup as portfolio coverage. Counts represent unhealthy assessment records, not unique vulnerabilities, assets, or applications.
+
+In **Security Hunter → Executive briefing → Executive overview**, load **Subscription comparison** and select a row. **Subscription details** shows the selected subscription's counts above the detail tabs. Select **Overview** to close the table without clearing the subscription focus.
+
+Choose **Secure Score** in the detail tabs to see up to 25 classic `ascScore` controls for that subscription. Select a control to inspect up to 25 unhealthy assessment records joined by its reported definition IDs (at most 400 IDs); supported Azure resources and service-reported recommendation links open separately. Reselect the control when changing subscriptions. Missing controls or mappings do not establish that no recommendations exist, and raw control point gaps are not guaranteed score gains. Use the portal links for deeper investigation, selecting the subscription again there: workbook filters do not carry over. The classic Azure score differs from Defender's newer risk-based Cloud Secure Score.
+
+In **Controls & improvement**, five summary tiles show subscription/control matches, score states and definition-mapping availability before the 1,000-row detail-table limit. Definition-mapping availability can overlap the score-state counts; a zero applicable maximum is not a 0% score. The detail table shows control names instead of GUIDs, and falls back to the subscription ID if a subscription name is unavailable. Use **Control for recommendation evidence** for mapped unhealthy records across the selected subscriptions. For native control details, follow the Azure handoff and select the subscription and control in classic view; there is no per-control deep link.
 
 The **Executive Posture what-if** is a planning scenario, not a forecast. It assumes no new findings, unchanged scope, and successful reassessment; it does not predict Secure Score, incidents, or business loss. At 0%, the estimate remains at the observed baseline. Other and unclassified findings are not reduced by the configuration and vulnerability assumptions.
 
-Incident metrics use the global **Log Analytics workspaces** selection and require access to Sentinel `SecurityIncident` data. They cover incidents reported in those workspaces, not necessarily the selected Defender resources. The selector can include up to 100 workspaces; narrow subscription scope and review workspace selection when necessary. Clearing the selection disables log-backed incident panels.
+Incident metrics use the global **Log Analytics workspaces** selection and require access to Sentinel `SecurityIncident` data. They cover incidents reported in those workspaces, not necessarily the selected Defender resources. The selector can include up to 100 workspaces; narrow subscription scope and review workspace selection when necessary. **Default items** is hidden; choose **All**, individual workspaces, or clear the selection to disable log-backed incident panels.
 
 **Known limitation:** incident queries have been observed starting when the incident tab opens despite an explicit run control. To defer these queries, clear the workspace selection before opening the tab; the explicit control is not currently a reliable default-off gate.
+
+## Comparing with Defender portal reports
+
+The Defender portal's **CNAPP Executive summary** and **Cloud posture** reports help frame the same questions, but their scope and metric definitions can differ. Use this crosswalk when reconciling the two surfaces:
+
+| Report area | Workbook evidence | Important difference |
+|---|---|---|
+| Secure score and trends | **Posture & investigations → Secure Score**: subscription scores, control evidence, and exported history when configured | Classic subscription Secure Score is not Defender's newer risk-based score or its workload trend. |
+| Recommendations and remediation | **Executive → Action priorities**: top 10 recurring high-priority recommendations and evidence for individual records, with handoff links to Exposure Management and Software inventory; **Remediation**: assignment and due-date evidence | Groups count current unhealthy assessment records, not unique assets or completed remediation. |
+| Vulnerability management | **Vulnerability exposure** and the **CVE explorer**: workload, severity, patch and exploit evidence, and affected observations | Current observations do not establish historical CVE counts. |
+| Coverage and compliance | **Evidence & assurance**: reported standards and connectors; **Assurance & inventory**: provider plans and control-level evidence | Plan settings and visible inventory are not the portal's covered/partially covered/not covered asset counts. Regulatory evidence is not certification. |
+| Investigation and response | **Executive → Incidents & time to close**: visible Defender alert records by severity using the global trend range, alongside separate Sentinel incident and closure evidence | Alert counts use UTC generation dates and include all reported statuses. Longer ranges do not extend available alert history or change the Sentinel incident windows. |
+
+**Executive → Executive overview** links to the [Cloud domain initiative in Exposure Management](https://security.microsoft.com/cloud-initiative?viewid=Overview). Use **Action priorities** and **Vulnerability exposure** for the selected subscriptions' remediation evidence, **Evidence & assurance** for reporting gaps, and **Posture & investigations → Attack paths** for reported cloud paths. These are related views, not a reconstruction of initiative membership or score. Use Defender for the initiative's score, target, score history, and associated metrics and recommendations. Confirm the tenant in Defender; the workbook's filters are not passed to the portal.
+
+### Defender Cloud overview
+
+The [Cloud overview](https://security.microsoft.com/cloud-overview) walkthrough on 2026-12-10 showed posture, alert and coverage cards; top actions for critical recommendations, high alerts and critical attack paths; daily score, recommendation and alert trends; and seven workload tiles. **Executive overview** includes reported recommendation and alert distributions and attack-path records by risk; **Action priorities** ranks recurring recommendations, **Incidents & time to close** charts Defender alerts, and **Posture & investigations → Attack paths** has grouped risk and path investigations. The global range applies only to the explicitly identified historical views, not current-state cards.
+
+| Defender workload tile | Related workbook evidence | Important gap |
+|---|---|---|
+| Compute | Machine CVEs, configuration checks and reported recommendations | No asset-level covered/partial/not-covered or complete machine-secret inventory. |
+| Data | Data-pillar configuration, SQL vulnerability evidence and reported recommendations | No Defender-wide protected data-asset counts or AI-grounding classification. |
+| Containers | Registry-image and runtime-container CVE observations, and reported plan evidence | Plan records and CVE observations are not protected-asset counts. |
+| AI | AI account configuration and subscription-plan evidence in **Zero Trust evidence** | No portal-equivalent counts of assets used for AI or grounding. |
+| API | API posture, onboarding and reported sensitivity/traffic metadata in **Findings** | No complete anonymous/external/sensitive API asset counts; an observed traffic date is not a continuous exposure assessment. |
+| DevOps | **Assurance & inventory → DevOps evidence**: code, IaC, dependency and secret assessment metadata | Onboarding is not scan coverage; pipeline and protected-repository denominators are not established. |
+| CIEM | **Findings → CIEM**: unused and over-provisioned identity assessment records and permission-related paths | These are reported assessment/path records, not all inactive or over-provisioned identities. |
+
+The workload tiles' covered/partially covered/not covered counts, risk-based Cloud Secure Score and recommendation history are not reproduced from Azure plan settings, classic Secure Score or current assessments. Connector records are not external asset counts. Attack-path records can overlap and are not unique paths or Defender's critical-path count. Scope, access, source retention and definitions can differ; absent data is not zero risk. Use Defender for its native values, trends and workload drilldowns.
+
+### Cloud recommendations handoff
+
+**Action priorities** and **Findings** link to [Exposure Management → Recommendations → Cloud](https://security.microsoft.com/exposure-recommendations?tabId=CloudAssets), and **Action priorities** also links to [Defender Vulnerability Management → Software inventory](https://security.microsoft.com/vulnerability-management-inventories/applications). The [documented Defender view](https://learn.microsoft.com/en-us/azure/defender-for-cloud/review-security-recommendations?pivots=defender-portal) overlaps with these workbook views, but the rankings and counts are not interchangeable:
+
+| Cloud recommendation signal | Workbook coverage |
+|---|---|
+| Misconfigurations and remediation | **Findings** shows reported assessments, status, affected-resource IDs, and remediation guidance. **Action priorities** groups recurring unhealthy records; severity is a fallback when risk is missing, not Defender's effective-risk calculation. |
+| Vulnerabilities | **Vulnerability exposure** and the **CVE explorer** show reported workload, patch, and affected-resource evidence. These are current observations, not affected-asset totals for the portal catalog. |
+| Exposed secrets | **DevOps evidence** includes repository secret-finding metadata. It is not a cloud-wide exposed-secrets inventory or a reason to treat other workloads as clear. |
+| Per-asset exposure, risk factors, and related initiatives | The workbook shows selected assessment evidence and separate attack-path views. Defender remains the source for catalog groupings and filters, effective asset risk, recommendation-linked path previews, and initiative membership. |
+
+During the transition from grouped to individual recommendations, parent assessments and detailed findings can overlap. Do not add them together or compare workbook record counts to portal exposed-asset totals. Confirm the tenant and filters in Defender; workbook scope does not carry over.
+
+### Zero Trust initiative handoff
+
+**Executive → Zero Trust assessment** and **Zero Trust evidence → Seven-pillar overview** link to [Zero Trust (Foundational)](https://security.microsoft.com/exposure-initiative?initiativeId=zero_trust_v2&viewid=overview), a cross-domain initiative distinct from the Cloud domain initiative. **Zero Trust evidence → Coverage & method** identifies all 16 metric names reviewed on 2026-12-10 and marks each as related evidence only or not assessed. Entra, endpoint, SaaS and Purview controls are not inferred from Azure configuration checks. Initiative membership can change; the crosswalk is editorial, not a live assessment.
+
+The live review covered Overview, Security metrics, a cloud-patching metric's overview and recommendation drilldown, Security recommendations, and History. The cloud-patching drilldown showed no matching recommendations despite a nonzero count; exact recommendation membership was therefore not verified. The workbook does not import initiative scores, targets, progress, weights, asset denominators, trends or history. Use the linked Defender views for those values and confirm tenant/scope; workbook filters do not carry over.
 
 ## Test-tenant validation
 
