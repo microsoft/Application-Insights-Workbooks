@@ -561,10 +561,7 @@ describe('Defender estate overview', function () {
                     if (target.page) assert.strictEqual(target.context, `{${page}Context}`);
                     return Number(target.page ?? 1);
                 });
-                const expectedPages = group === `${compare}_browse`
-                    ? [[1], [1, 2], [1, 2, 3], [1, 3, 4]][n - 1]
-                    : [[1, 2], [1, 2, 3], [1, 2, 3, 4], [1, 3, 4]][n - 1];
-                assert.deepStrictEqual(links, expectedPages);
+                assert.deepStrictEqual(links, [[1], [1, 2], [1, 2, 3], [1, 3, 4]][n - 1]);
             }
             for (const table of tables) {
                 const {title, query, gridSettings} = items.get(table).content;
@@ -577,7 +574,6 @@ describe('Defender estate overview', function () {
             }
         }
 
-        const pageGroup = items.get(`${compare}_browse`);
         const hasNext = items.get(`${compare}_browse_paging`).content.parameters
             .find(parameter => parameter.name === 'EstateComparisonHasNextPage');
         assert.ok(hasNext);
@@ -601,6 +597,57 @@ describe('Defender estate overview', function () {
                 {parameterName: 'EstateComparisonHasNextPage', comparison: 'isEqualTo', value: 'yes'}
             ]);
             assert.deepStrictEqual(next.content.links.map(link => link.linkLabel), ['Next >']);
+        }
+    });
+
+    it('only links forward when the browse query has records beyond the current page and within its cap', function () {
+        const items = loadWorkbookItems();
+        for (const [prefix, tableName = prefix] of [
+            ['estate_manager_priorities'],
+            ['estate_company_path_details', 'estate_company_path_name_details'],
+            ['estate_company_current_alerts'],
+            ['estate_company_comparison_score_recommendation_browse', 'estate_company_comparison_score_recommendations'],
+            ['estate_company_priorities'],
+            ['estate_company_current_incidents'],
+            ['estate_alert_inventory'],
+            ['all_recommendations'],
+            ['detailed_findings'],
+            ['findings_vulnerability', 'findings_vulnerability_cve_queue'],
+            ['estate_resource_search_results']
+        ]) {
+            const table = items.get(tableName).content;
+            const first = items.get(`${prefix}_page_1`);
+            const pageParameter = first.conditionalVisibility.parameterName;
+            const pageSize = table.gridSettings.rowLimit;
+            const [, rows, cap] = table.query.match(/^([\s\S]*?)\n\s*\| order by [^\n]+\n\| take (100|250)\n/);
+            const probe = items.get(`${prefix}_next_page_parameter`).content.parameters[0];
+            const next = items.get(`${prefix}_next_page`);
+            const page = `toint("{${pageParameter}:escape}")`;
+
+            assert.deepStrictEqual(probe.crossComponentResources, table.crossComponentResources, tableName);
+            assert.strictEqual(probe.queryType, table.queryType, tableName);
+            assert.deepStrictEqual(probe.timeContext, table.timeContext, tableName);
+            assert.ok(probe.query.startsWith(`${rows.replace(/^let Page = [^\n]+;\n/, '')}\n| take ${cap}\n`), tableName);
+            assert.ok(probe.query.endsWith(
+                `| project NextPage = iff(MatchingRecords > ${page} * ${pageSize}, tostring(${page} + 1), "")`), tableName);
+            assert.strictEqual(probe.value, '');
+            assert.deepStrictEqual(next.conditionalVisibility, {
+                parameterName: probe.name, comparison: 'isNotEqualTo', value: ''
+            });
+            const [link] = next.content.links;
+            assert.strictEqual(link.linkLabel, 'Next >');
+            if (link.cellValue === `${pageParameter}Cursor`) {
+                assert.deepStrictEqual(JSON.parse(link.subTarget), {
+                    page: `{${probe.name}}`, context: `{${pageParameter}Context}`
+                });
+            } else {
+                assert.strictEqual(link.cellValue, pageParameter);
+                assert.strictEqual(link.subTarget, `{${probe.name}}`);
+            }
+            for (let n = 1; n <= Number(cap) / pageSize; n++) {
+                assert.ok(items.get(`${prefix}_page_${n}`).content.links.every(link => link.linkLabel !== 'Next >'),
+                    `${prefix} page ${n}`);
+            }
         }
     });
 

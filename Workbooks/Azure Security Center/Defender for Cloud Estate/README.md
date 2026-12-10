@@ -15,6 +15,8 @@ The profile selector changes navigation and query eligibility, not access or sub
 
 ## Scope and use
 
+In paged browse tables, **Next** appears only when the current filters leave more records to browse within the table's display limit. The grid's search box filters only the current page; it does not change paging.
+
 The workbook starts with the subscriptions available in the Azure portal’s current scope. Review **Subscriptions** before interpreting results. Azure Lighthouse subscriptions may be available when delegated and exposed in the portal; select the intended subscriptions explicitly. The workbook does not switch directories, create delegations, grant access, or guarantee single-tenant scope when **All** includes delegated subscriptions.
 
 Secure Score uses the global **Subscriptions** picker for subscription scores, controls, and exported history. The subscription scorecard summarizes reporting coverage, subscriptions without a valid score, and the observed weighted score in three tiles above the per-subscription detail table. Choosing a Log Analytics export workspace does not change the subscription scope.
