@@ -21,6 +21,39 @@ function loadWorkbookItems() {
 }
 
 describe('Defender estate overview', function () {
+    it('shares compliance reporting and connector inventory across both technical profiles', function () {
+        const items = loadWorkbookItems();
+        for (const [name, parameter] of [
+            ['estate_governance_sections', 'EstateCoverageView'],
+            ['estate_manager_assurance_sections', 'EstateManagerCoverageView']
+        ]) {
+            const links = items.get(name).content.links;
+            assert.deepStrictEqual(links.filter(link => link.subTarget === 'compliance')
+                .map(link => [link.linkLabel, link.cellValue]), [['Compliance & reporting', parameter]]);
+            assert.ok(links.some(link => link.subTarget === 'connectors' && link.cellValue === parameter));
+            assert.ok(!links.some(link => link.subTarget === 'coverage'));
+        }
+        assert.strictEqual(items.get('estate_connector_inventory').conditionalVisibility.value, 'connectors');
+        assert.ok(!items.has('estate_manager_standards'));
+    });
+
+    it('shows subscription-wide reporting gaps before the standard-specific coverage', function () {
+        const items = loadWorkbookItems();
+        const [reporting, standard] = items.get('RegulatoryComplianceOverview').content.items;
+        const { query, visualization, crossComponentResources, noDataMessage } = reporting.content;
+        assert.strictEqual(visualization, 'tiles');
+        assert.deepStrictEqual(crossComponentResources, ['{subscriptions}']);
+        assert.match(query, /resourcecontainers[\s\S]*join kind=leftouter[\s\S]*Subscriptions = count\(\)/);
+        assert.match(query, /where Subscriptions > 0/);
+        for (const count of ['WithScore', 'WithRecommendations', 'WithStandards']) {
+            assert.ok(query.includes(`strcat(${count}, "/", Subscriptions)`));
+            assert.ok(query.includes(`Subscriptions - ${count}`));
+        }
+        assert.match(noDataMessage, /No visible subscriptions/);
+        assert.doesNotMatch(query, /EstateComplianceStandard/);
+        assert.match(standard.content.query, /EstateComplianceStandard/);
+    });
+
     it('drills from a selected subscription to its classic score controls and mapped resources', function () {
         const file = path.join(__dirname, '..', 'Workbooks', 'Azure Security Center',
             'Defender for Cloud Estate', 'DefenderForCloudEstate.workbook');
@@ -54,8 +87,6 @@ describe('Defender estate overview', function () {
         const controls = items.get('estate_company_comparison_score_controls').content;
         assert.match(controls.query, /subscriptionId =~ "\{EstateReviewSubscription:escape\}"/);
         assert.match(controls.query, /securescores\/ascscore\/securescorecontrols/);
-        assert.match(controls.query, /\| take 25/);
-        assert.strictEqual(controls.gridSettings.rowLimit, 25);
         assert.ok(controls.exportedParameters.some(p => p.fieldName === 'ControlRecordId' &&
             p.parameterName === 'EstateComparisonScoreControl'));
         const recommendations = items.get('estate_company_comparison_score_recommendations').content;
@@ -64,30 +95,14 @@ describe('Defender estate overview', function () {
         assert.match(recommendations.query, /assessmentDefinitions limit 400/);
         assert.match(recommendations.query, /join kind=inner/);
         assert.match(recommendations.query, /properties\.links\.azurePortal/);
-        assert.match(recommendations.query, /\| take 25/);
-        assert.match(recommendations.query, /\| project Recommendation, Severity, RecommendationLink$/);
+        assert.match(recommendations.query, /\| project Recommendation, Severity, RecommendationLink\n/);
         assert.doesNotMatch(recommendations.query, /ReportedResourceId|ResourceId =|\| project .*AssessmentId$/);
-        assert.strictEqual(recommendations.gridSettings.rowLimit, 25);
         assert.match(recommendations.noDataMessage, /does not prove no recommendations/);
         assert.ok(recommendations.gridSettings.formatters.every(f =>
             !['Resource', 'ResourceId'].includes(f.columnMatch)));
         const guide = items.get('estate_company_comparison_score_priority_guide').content.json;
         assert.match(guide, /Workbook selection does not carry/);
         assert.match(guide, /not interchangeable/);
-        for (const [name, titleText] of [
-            ['estate_company_comparison_high_alerts', 'first 25'],
-            ['estate_company_comparison_critical_alerts', 'first 25'],
-            ['estate_company_comparison_active_alerts', 'first 25'],
-            ['estate_company_comparison_recommendations', 'first 25'],
-            ['estate_company_comparison_paths', 'first 25'],
-            ['estate_company_comparison_standards', 'first 25']
-        ]) {
-            const table = items.get(name).content;
-            assert.match(table.title, new RegExp(titleText));
-            assert.match(table.query, /\| take 25/);
-            assert.strictEqual(table.gridSettings.rowLimit, 25);
-        }
-        assert.match(items.get('estate_company_comparison_details_scope').content.json, /up to 25 current records/);
         assert.match(items.get('estate_company_comparison_details_scope').content.json, /Critical alerts \(\{EstateComparisonRow:\$\.CriticalAlerts\}\)/);
         assert.match(items.get('estate_company_comparison_details_scope').content.json, /Unhealthy recommendations \(\{EstateComparisonRow:\$\.UnhealthyAssessments\}\)/);
         for (const name of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate',
@@ -121,6 +136,7 @@ describe('Defender estate overview', function () {
         const { items } = loadSecureScore();
         const summary = items.get('estate_score_coverage');
         assert.strictEqual(summary.visualization, 'tiles');
+        assert.strictEqual(summary.size, 3);
         assert.strictEqual(items.get('estate_score_subscription_table').visualization, 'table');
         assert.match(summary.query, /"Score reporting coverage \(%\)", "Value", ReportingCoveragePercent/);
         assert.match(summary.query, /"Subscriptions without a valid score", "Value", SelectedSubscriptions - ReportedScores/);
@@ -135,6 +151,7 @@ describe('Defender estate overview', function () {
         const summary = items.get('estate_score_control_count');
         const query = summary.query;
         assert.strictEqual(summary.visualization, 'tiles');
+        assert.strictEqual(summary.size, 3);
         assert.strictEqual(summary.tileSettings.titleContent.columnMatch, 'Metric');
         assert.strictEqual(summary.tileSettings.leftContent.columnMatch, 'Value');
         assert.strictEqual(summary.tileSettings.secondaryContent.columnMatch, 'Detail');
@@ -168,6 +185,33 @@ describe('Defender estate overview', function () {
         assert.match(picker.query, /summarize label = any\(Control\) by value = ControlId/);
         assert.match(items.get('estate_score_assessments').query, /ControlId =~ "\{EstateScoreControl:escape\}"/);
         assert.match(items.get('estate_score_control_guide_contract').json, /Switch to classic view/);
+    });
+
+    it('previews both mapped evidence tables without querying or showing counts before a control is selected', function () {
+        const items = loadWorkbookItems();
+        const empty = items.get('estate_score_control_evidence_empty');
+        const evidence = items.get('estate_score_control_evidence');
+        assert.deepStrictEqual(empty.conditionalVisibility, {
+            parameterName: 'EstateScoreControl', comparison: 'isEqualTo', value: ''
+        });
+        assert.deepStrictEqual(evidence.conditionalVisibility, {
+            parameterName: 'EstateScoreControl', comparison: 'isNotEqualTo', value: ''
+        });
+        assert.ok(empty.content.items.every(item => item.type === 1));
+        const intro = items.get('estate_score_control_evidence_empty_intro');
+        assert.strictEqual(intro.conditionalVisibility, undefined);
+        assert.match(intro.content.json, /No control selected\. Use \*\*Control for recommendation evidence\*\*/);
+        const tip = items.get('estate_score_control_evidence_empty_tip');
+        assert.strictEqual(tip.conditionalVisibility.parameterName, 'ShowAdditionalInformation');
+        assert.match(tip.content.json, /ninja-cat-field-tip\.png.*nonzero \*\*Reported definition IDs\*\*/);
+        const tables = items.get('estate_score_control_evidence_empty_tables').content.json.split('\n\n');
+        for (const [index, name] of ['estate_score_assessment_count', 'estate_score_assessments'].entries()) {
+            const table = items.get(name);
+            assert.ok(evidence.content.items.includes(table));
+            assert.match(table.content.query, /ControlId =~ "\{EstateScoreControl:escape\}"/);
+            assert.strictEqual(tables[index * 2], `##### ${table.content.title}`);
+            assert.match(tables[index * 2 + 1], /^\|[^\n]+\|\n\|(?: --- \|)+$/);
+        }
     });
 
     it('shows subscription names and a compact entity preview without changing alert pagination', function () {
@@ -340,6 +384,147 @@ describe('Defender estate overview', function () {
         assert.match(chart.query, /summarize Records = count\(\) by Risk/);
         assert.match(chart.title, /not unique paths/);
         assert.match(chart.noDataMessage, /not proof of no exposure/);
+    });
+
+    it('loads the external attack surface risk chart and path details on tab entry', function () {
+        const items = loadWorkbookItems();
+        const tab = items.get('estate_external_attack_surface');
+        const context = items.get('estate_external_attack_surface_context');
+        assert.deepStrictEqual(tab.conditionalVisibility, {
+            parameterName: 'EstateActiveCoverageView', comparison: 'isEqualTo', value: 'easm'
+        });
+        assert.ok(tab.content.items.includes(context));
+        assert.ok(tab.content.items.every(item => item.type !== 9));
+        assert.strictEqual(context.conditionalVisibility, undefined);
+        assert.notStrictEqual(context.content.loadType, 'explicit');
+        const chart = items.get('estate_external_attack_surface_risk');
+        const details = items.get('estate_external_attack_surface_path_details');
+        for (const item of [chart, details]) {
+            assert.ok(context.content.items.includes(item));
+            assert.deepStrictEqual(item.content.crossComponentResources, ['{subscriptions}']);
+            assert.match(item.content.query, /microsoft\.security\/attackpaths/);
+            assert.match(item.content.query, /"Other \/ not reported"/);
+        }
+        assert.strictEqual(chart.content.visualization, 'barchart');
+        assert.match(chart.content.query, /summarize Records = count\(\) by Risk/);
+        assert.match(details.content.query, /order by RiskRank desc, AttackPath asc, id asc\n\| take 100/);
+        assert.match(details.content.query, /\/attackPathId\/", url_encode_component\(name\)\), ""\)/);
+        assert.strictEqual(details.content.gridSettings.rowLimit, 100);
+        assert.ok(details.content.gridSettings.formatters.some(f =>
+            f.columnMatch === 'PathUrl' && f.formatOptions.linkTarget === 'Url'));
+    });
+
+    it('loads software inventory on tab entry without a separate switch or load button', function () {
+        const items = loadWorkbookItems();
+        const tab = items.get('estate_software_inventory');
+        const filters = items.get('estate_software_inventory_controls');
+        const inventory = items.get('estate_software_inventory_data');
+        assert.deepStrictEqual(tab.conditionalVisibility, {
+            parameterName: 'EstateActiveCoverageView', comparison: 'isEqualTo', value: 'software'
+        });
+        assert.ok(tab.content.items.includes(filters));
+        assert.ok(tab.content.items.includes(inventory));
+        assert.deepStrictEqual(filters.content.parameters.map(p => p.name), ['EstateSoftwareSearch']);
+        assert.strictEqual(inventory.conditionalVisibility, undefined);
+        assert.notStrictEqual(inventory.content.loadType, 'explicit');
+        for (const name of ['coverage', 'products', 'rows']) {
+            const query = items.get(`estate_software_inventory_${name}`);
+            assert.ok(inventory.content.items.includes(query));
+            assert.deepStrictEqual(query.content.crossComponentResources, ['{subscriptions}']);
+        }
+    });
+
+    it('drills from an exact attack-path name to its records in the same subscription scope', function () {
+        const items = loadWorkbookItems();
+        const overview = items.get('estate_company_briefing').content.items;
+        const summary = items.get('estate_company_path_names');
+        const browse = items.get('estate_company_path_details');
+        const details = items.get('estate_company_path_name_details');
+        assert.strictEqual(overview[overview.indexOf(summary) + 1], browse);
+        assert.strictEqual(browse.content.items.at(-1), details);
+        assert.ok(summary.content.exportedParameters.some(p => p.fieldName === 'PathName' &&
+            p.parameterName === 'EstateCompanyPathName' && p.defaultValue === ''));
+        assert.deepStrictEqual(browse.conditionalVisibility, {
+            parameterName: 'EstateCompanyPathName',
+            comparison: 'isNotEqualTo',
+            value: ''
+        });
+        const content = details.content;
+        assert.deepStrictEqual(content.crossComponentResources, summary.content.crossComponentResources);
+        assert.match(content.query, /ReportedPathName = coalesce\(tostring\(properties\.displayName\), tostring\(properties\.DisplayName\)\)/);
+        assert.match(content.query, /PathName = coalesce\(ReportedPathName, "Not reported"\)\n\| where PathName == "\{EstateCompanyPathName:escapejson\}"/);
+        assert.match(content.query, /RiskRank = case\(Risk =~ "Critical", 4, Risk =~ "High", 3,.*\n\| order by RiskRank desc, id asc\n\| take 100/);
+        assert.match(content.query, /project Subscription = coalesce\(SubscriptionName, subscriptionId\), Risk, Description/);
+        assert.match(content.query, /PathUrl = iff\(isnotempty\(PathType\) and isnotempty\(ReportedPathName\) and isnotempty\(name\),/);
+        assert.match(content.query, /"\/attackPathId\/", url_encode_component\(name\)\), ""\)/);
+        const link = content.gridSettings.formatters.find(f => f.columnMatch === 'PathUrl');
+        assert.strictEqual(link.formatter, 13);
+        assert.deepStrictEqual(link.formatOptions, { linkTarget: 'Url', linkLabel: 'Investigate path' });
+    });
+
+    it('browses each capped executive detail table in four scoped pages of 25 records', function () {
+        const items = loadWorkbookItems();
+        const compare = 'estate_company_comparison';
+        for (const [group, page, scope, tables] of [
+            ['estate_company_path_details', 'EstateCompanyPathPage',
+                ['subscriptions', 'EstateCompanyPathName'], ['estate_company_path_name_details']],
+            [`${compare}_browse`, 'EstateComparisonPage',
+                ['subscriptions', 'EstateReviewSubscription', 'EstateComparisonDetailView'],
+                ['high_alerts', 'critical_alerts', 'active_alerts', 'recommendations', 'paths', 'standards', 'score_controls']
+                    .map(table => `${compare}_${table}`)],
+            [`${compare}_score_recommendation_browse`, 'EstateComparisonScoreRecommendationPage',
+                ['subscriptions', 'EstateReviewSubscription', 'EstateComparisonScoreControl'], [`${compare}_score_recommendations`]]
+        ]) {
+            const params = items.get(`${group}_paging`).content.parameters;
+            const context = params.find(p => p.name === `${page}Context`);
+            assert.strictEqual(context.criteriaData[0].criteriaContext.resultVal,
+                scope.map(p => `{${p}:base64}`).join('.'));
+            const resolver = params.find(p => p.name === page).criteriaData.map(rule => rule.criteriaContext);
+            assert.ok(resolver.some(rule => rule.leftOperand === `${page}SavedContext` &&
+                rule.operator === '==' && rule.rightVal === `${page}Context` && rule.resultVal === `{${page}Cursor:$.page}`));
+            assert.strictEqual(resolver.find(rule => rule.operator === 'Default').resultVal, '1');
+            for (let n = 1; n <= 4; n++) {
+                const step = items.get(`${group}_page_${n}`);
+                assert.deepStrictEqual(step.conditionalVisibility, {
+                    parameterName: page, comparison: 'isEqualTo', value: `${n}`
+                });
+                const links = step.content.links.map(link => {
+                    assert.strictEqual(link.cellValue, `${page}Cursor`);
+                    const target = JSON.parse(link.subTarget);
+                    if (target.page) assert.strictEqual(target.context, `{${page}Context}`);
+                    return Number(target.page ?? 1);
+                });
+                assert.deepStrictEqual(links, [[1, 2], [1, 2, 3], [1, 2, 3, 4], [1, 3, 4]][n - 1]);
+            }
+            for (const table of tables) {
+                const {title, query, gridSettings} = items.get(table).content;
+                const pageNumber = `toint("{${page}:escape}")`;
+                assert.strictEqual(gridSettings.rowLimit, 25, table);
+                assert.doesNotMatch(title, /first 25|up to 25/, table);
+                assert.match(query, /\| order by [^\n]+\n\| take 100\n/, table);
+                assert.match(query, /make_list\(pack\([^\n]+\), 100\)\n\| mv-expand with_itemindex=RowIndex PageRow = PageRows limit 100/, table);
+                assert.ok(query.includes(`| where RowIndex >= (${pageNumber} - 1) * 25 and RowIndex < ${pageNumber} * 25\n| order by RowIndex asc`), table);
+            }
+        }
+    });
+
+    it('clears executive detail selections and browse cursors on local and workbook resets', function () {
+        const items = loadWorkbookItems();
+        for (const name of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate',
+            'estate_reset_workbook', 'estate_reset_workbook_alternate']) {
+            const reset = items.get(name).content;
+            const [row] = JSON.parse(JSON.parse(reset.query).content);
+            for (const [parameter, value] of Object.entries({
+                EstateCompanyPathName: '',
+                EstateCompanyPathPageCursor: '{}',
+                EstateComparisonPageCursor: '{}',
+                EstateComparisonScoreRecommendationPageCursor: '{}'
+            })) {
+                assert.strictEqual(row[parameter], value, `${name}: ${parameter}`);
+                assert.ok(reset.exportedParameters.slice(0, -1).some(p => p.fieldName === parameter &&
+                    p.parameterName === parameter && p.defaultValue === value), `${name}: ${parameter}`);
+            }
+        }
     });
 
     it('hides opaque alert evidence record IDs from review tables', function () {
