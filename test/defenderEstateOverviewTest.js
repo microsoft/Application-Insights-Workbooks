@@ -341,4 +341,15 @@ describe('Defender estate overview', function () {
         assert.match(chart.title, /not unique paths/);
         assert.match(chart.noDataMessage, /not proof of no exposure/);
     });
+
+    it('hides opaque alert evidence record IDs from review tables', function () {
+        const items = loadWorkbookItems();
+        for (const name of ['estate_company_current_alerts', 'estate_company_comparison_high_alerts',
+            'estate_company_comparison_critical_alerts', 'estate_company_comparison_active_alerts']) {
+            const content = items.get(name).content;
+            assert.doesNotMatch(content.query, /AlertRecordId/);
+            assert.ok((content.gridSettings.labelSettings || []).every(label =>
+                label.columnId !== 'AlertRecordId' && label.label !== 'Evidence record ID'));
+        }
+    });
 });
