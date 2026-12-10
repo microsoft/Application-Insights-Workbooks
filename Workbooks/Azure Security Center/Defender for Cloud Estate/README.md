@@ -17,7 +17,7 @@ The profile selector changes navigation and query eligibility, not access or sub
 
 The workbook starts with the subscriptions available in the Azure portal’s current scope. Review **Subscriptions** before interpreting results. Azure Lighthouse subscriptions may be available when delegated and exposed in the portal; select the intended subscriptions explicitly. The workbook does not switch directories, create delegations, grant access, or guarantee single-tenant scope when **All** includes delegated subscriptions.
 
-Use **Reset all local filters** below the scope controls to restore defaults and page 1 in Alerts, Findings, and the CVE explorer, including its keyword search. The header reset clearing the CVE keyword was verified in the test tenant. To reset only the current view, select **Reset tab filters** when it shows overrides, or restore an individual filter.
+Use **Reset listed filters** below the scope controls to restore defaults and page 1 in Alerts, Findings, and the CVE explorer, including the CVE keyword. The Manager remediation queue and Zero Trust configuration filters are not included; restore those controls individually. The header reset clearing the CVE keyword was verified in the test tenant.
 
 Resets do not target subscriptions, Log Analytics workspaces, or the profile. Grid search, row selection, and filters in other views are separate. Changing scope does not clear local filter inputs. A saved page applies only when its filters and subscription scope match; the Executive incident list also checks the Log Analytics workspace selection. **Diagnostics → Filter guide** lists the defaults and shows the current global scope.
 
@@ -34,6 +34,11 @@ Incident metrics use the global **Log Analytics workspaces** selection and requi
 The Executive what-if and Application groups panels rendered without query errors in the tested tenant. Changing both what-if assumptions changed the estimate, and restoring them to 0% restored the baseline. Application groups returned **Unmapped** for that test scope; this is a scope-specific tag-mapping result, not evidence that the workbook-wide mapping is broken or complete. No tenant-specific counts or resource identifiers are published here.
 
 ## Changelog
+
+### v0.02 — Filter reset scope clarified
+
+- Renames the header action to **Reset listed filters** and updates **Diagnostics → Filter guide**. The reset restores defaults and page 1 for Alerts, Findings, and the CVE explorer without changing subscriptions, Log Analytics workspaces, or profile.
+- The Manager remediation queue and Zero Trust configuration filters are outside this reset and must be restored individually. In the test tenant, the Zero Trust Pillar and Status selections stayed in place after the header reset.
 
 ### v0.01 — Initial alpha release for testing
 
