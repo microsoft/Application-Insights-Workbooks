@@ -658,13 +658,13 @@ describe('Defender estate overview', function () {
         const prefix = `${name}_browse`;
         const actions = items.get('estate_company_actions').content.items.map(item => item.name);
         const table = items.get(name).content;
-        const [context, savedContext, page] = items.get(`${prefix}_paging`).content.parameters;
+        const [sort, context, savedContext, page] = items.get(`${prefix}_paging`).content.parameters;
         const [probe] = items.get(`${prefix}_next_page_parameter`).content.parameters;
         const next = items.get(`${prefix}_next_page`);
         const pageNumber = `toint("{${page.name}:escape}")`;
 
         assert.strictEqual(context.criteriaData[0].criteriaContext.resultVal,
-            '{subscriptions:base64}.{EstateActiveReviewSubscription:base64}');
+            `{subscriptions:base64}.{EstateActiveReviewSubscription:base64}.{${sort.name}}`);
         assert.strictEqual(savedContext.criteriaData[0].criteriaContext.resultVal, '{EstateRecurringPriorityPageCursor:$.context}');
         assert.strictEqual(page.criteriaData[1].criteriaContext.rightVal, context.name);
         assert.strictEqual(page.criteriaData.at(-1).criteriaContext.resultVal, '1');
@@ -701,6 +701,31 @@ describe('Defender estate overview', function () {
         }
     });
 
+    it('sorts the same recurring priority groups before slicing them into pages', function () {
+        const items = loadWorkbookItems();
+        const name = 'estate_company_recurring_priorities';
+        const [sort] = items.get(`${name}_browse_paging`).content.parameters;
+        const {query} = items.get(name).content;
+        const [, globalSort] = query.match(/\| take 100\n([\s\S]+?)\n\| summarize PageRows = make_list/);
+        const options = JSON.parse(sort.jsonData);
+        assert.strictEqual(options.find(option => option.selected).value, sort.value);
+        assert.strictEqual(sort.value, 'priority');
+        assert.ok(globalSort.includes(`SortChoice = "{${sort.name}:escape}"`));
+        assert.match(globalSort, /NameAscending = iff\(SortChoice == "name-asc", tolower\(Recommendation\), ""\)/);
+        assert.match(globalSort, /NameDescending = iff\(SortChoice == "name-desc", tolower\(Recommendation\), ""\)/);
+        assert.match(globalSort, /CountSort = iff\(SortChoice endswith "-asc", -CountSort, CountSort\)/);
+        for (const [key, column] of [
+            ['critical', 'CriticalRecords'], ['high', 'HighRecords'],
+            ['unhealthy', 'TotalUnhealthyRecords'], ['azure-ids', 'ReportedAzureResources']
+        ]) {
+            assert.ok(globalSort.includes(`SortChoice startswith "${key}-", ${column}`));
+            assert.ok(['asc', 'desc'].every(direction => options.some(option => option.value === `${key}-${direction}`)));
+        }
+        assert.ok(['asc', 'desc'].every(direction => options.some(option => option.value === `name-${direction}`)));
+        assert.match(globalSort, /\| order by NameAscending asc, NameDescending desc, CountSort desc, CriticalRecords desc, HighRecords desc, TotalUnhealthyRecords desc, AssessmentKey asc$/);
+        assert.match(query, /\| summarize Recommendation = max\(Recommendation\)/);
+    });
+
     it('clears executive detail selections and browse cursors on local and workbook resets', function () {
         const items = loadWorkbookItems();
         for (const name of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate',
@@ -712,7 +737,8 @@ describe('Defender estate overview', function () {
                 EstateCompanyPathPageCursor: '{}',
                 EstateComparisonPageCursor: '{}',
                 EstateComparisonScoreRecommendationPageCursor: '{}',
-                EstateRecurringPriorityPageCursor: '{}'
+                EstateRecurringPriorityPageCursor: '{}',
+                EstateRecurringPrioritySort: 'priority'
             })) {
                 assert.strictEqual(row[parameter], value, `${name}: ${parameter}`);
                 assert.ok(reset.exportedParameters.slice(0, -1).some(p => p.fieldName === parameter &&
