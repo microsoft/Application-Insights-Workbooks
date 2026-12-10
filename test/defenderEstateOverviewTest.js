@@ -542,7 +542,10 @@ describe('Defender estate overview', function () {
                     if (target.page) assert.strictEqual(target.context, `{${page}Context}`);
                     return Number(target.page ?? 1);
                 });
-                assert.deepStrictEqual(links, [[1, 2], [1, 2, 3], [1, 2, 3, 4], [1, 3, 4]][n - 1]);
+                const expectedPages = group === `${compare}_browse`
+                    ? [[1], [1, 2], [1, 2, 3], [1, 3, 4]][n - 1]
+                    : [[1, 2], [1, 2, 3], [1, 2, 3, 4], [1, 3, 4]][n - 1];
+                assert.deepStrictEqual(links, expectedPages);
             }
             for (const table of tables) {
                 const {title, query, gridSettings} = items.get(table).content;
@@ -553,6 +556,32 @@ describe('Defender estate overview', function () {
                 assert.match(query, /make_list\(pack\([^\n]+\), 100\)\n\| mv-expand with_itemindex=RowIndex PageRow = PageRows limit 100/, table);
                 assert.ok(query.includes(`| where RowIndex >= (${pageNumber} - 1) * 25 and RowIndex < ${pageNumber} * 25\n| order by RowIndex asc`), table);
             }
+        }
+
+        const pageGroup = items.get(`${compare}_browse`);
+        const hasNext = items.get(`${compare}_browse_paging`).content.parameters
+            .find(parameter => parameter.name === 'EstateComparisonHasNextPage');
+        assert.ok(hasNext);
+        assert.match(hasNext.query, /MatchingRecords > CurrentPage \* 25/);
+        for (const [view, type] of [
+            ['secure_score', 'securescores/securescorecontrols'],
+            ['high_alerts', 'locations/alerts'],
+            ['critical_alerts', 'locations/alerts'],
+            ['active_alerts', 'locations/alerts'],
+            ['recommendations', 'assessments'],
+            ['paths', 'attackpaths'],
+            ['standards', 'regulatorycompliancestandards']
+        ]) {
+            assert.ok(hasNext.query.includes(`DetailView == "${view}"`));
+            assert.ok(hasNext.query.includes(`microsoft.security/${type}`));
+        }
+        for (let page = 1; page <= 3; page++) {
+            const next = items.get(`${compare}_browse_next_${page}`);
+            assert.deepStrictEqual(next.conditionalVisibilities, [
+                {parameterName: 'EstateComparisonPage', comparison: 'isEqualTo', value: `${page}`},
+                {parameterName: 'EstateComparisonHasNextPage', comparison: 'isEqualTo', value: 'yes'}
+            ]);
+            assert.deepStrictEqual(next.content.links.map(link => link.linkLabel), ['Next >']);
         }
     });
 
