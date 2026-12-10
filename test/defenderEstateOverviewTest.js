@@ -54,6 +54,43 @@ describe('Defender estate overview', function () {
         assert.match(standard.content.query, /EstateComplianceStandard/);
     });
 
+    it('opens provider plan coverage by provider and workload without manual coverage switches', function () {
+        const items = loadWorkbookItems();
+        const coverage = items.get('estate_coverage');
+        assert.strictEqual(coverage.conditionalVisibility.value, 'plans');
+        assert.notStrictEqual(coverage.content.loadType, 'explicit');
+        const providers = coverage.content.items.find(item => item.name === 'menu').content.links;
+        assert.deepStrictEqual(providers.map(link => link.subTarget),
+            ['Azure', 'AWS', 'GCP', 'GitHub', 'AzureDevOps', 'GitLab', 'DockerHub', 'JFrog']);
+        for (const { subTarget } of providers) {
+            assert.strictEqual(coverage.content.items.find(item => item.name === subTarget)
+                .conditionalVisibility.value, subTarget);
+        }
+        const azurePlans = coverage.content.items.find(item => item.name === 'planNames').content.links;
+        assert.ok(azurePlans.some(link => link.subTarget === 'HybridArc'));
+        assert.ok(azurePlans.some(link => link.subTarget === 'APIs'));
+        assert.doesNotMatch(JSON.stringify(coverage), /"(?:relativeCoverage|absoluteCoverage|detailedCoverage)"/);
+    });
+
+    it('uses the estate scopes for coverage and gates live evidence on its required selection', function () {
+        const coverage = loadWorkbookItems().get('estate_coverage');
+        const flatten = items => items.flatMap(item => [item, ...flatten(item.content?.items || [])]);
+        const panels = new Map(flatten(coverage.content.items).map(item => [item.name, item]));
+        assert.doesNotMatch(JSON.stringify(coverage), /\{(?:Subscriptions|LogAnalyticsWorkspaces)\}/);
+        for (const name of ['Azure percentage', 'queryAzure', 'queryGitLab', 'queryAzureApiServices']) {
+            assert.deepStrictEqual(panels.get(name).content.crossComponentResources, ['{subscriptions}']);
+        }
+        for (const name of ['queryHybridArcHeartbeat', 'queryAwsServerArcHeartbeat', 'queryGcpServerArcHeartbeat']) {
+            const heartbeat = panels.get(name);
+            assert.deepStrictEqual(heartbeat.content.crossComponentResources, ['{EstateLogAnalyticsWorkspaces}']);
+            assert.ok(heartbeat.conditionalVisibilities.some(condition =>
+                condition.parameterName === 'EstateIncidentScopeReady' && condition.value === 'yes'));
+            assert.match(heartbeat.content.query, /subscriptionId in~ \(\{subscriptions\}\)/);
+        }
+        assert.ok(panels.get('apiLiveSources').conditionalVisibilities.some(condition =>
+            condition.parameterName === 'CoverageApiSingleReady' && condition.value === '1'));
+    });
+
     it('drills from a selected subscription to its classic score controls and mapped resources', function () {
         const file = path.join(__dirname, '..', 'Workbooks', 'Azure Security Center',
             'Defender for Cloud Estate', 'DefenderForCloudEstate.workbook');
