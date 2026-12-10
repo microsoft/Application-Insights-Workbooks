@@ -37,7 +37,7 @@ In **Action priorities**, select a recurring recommendation to see up to 250 unh
 
 Set the application ID tag key in **Executive → Executive overview → Load Executive portfolio evidence and what-if**. The default is `ApplicationId`; the tag key must match its exact casing. A resource without a matching, nonblank tag is **Unmapped**. Verify your resource tags and authoritative application inventory before using the rollup as portfolio coverage. Counts represent unhealthy assessment records, not unique vulnerabilities, assets, or applications.
 
-In **Security Hunter → Executive briefing → Executive overview**, load **Subscription comparison** and select a row. **Subscription details** shows the selected subscription's counts above the detail tabs. Select **Overview** to close the table without clearing the subscription focus.
+In **Security Hunter → Executive briefing → Executive overview**, load **Subscription comparison** and select a row. **Subscription details** shows the selected subscription's counts above the detail tabs. The recommendations table includes **Investigate recommendation** when Defender reports a supported Azure portal link; otherwise the link is blank. Select **Overview** to close the table without clearing the subscription focus.
 
 Choose **Secure Score** in the detail tabs to compare the reported score with an illustrative scenario that closes 25% of the gap to 100%, assuming the applicable maximum stays unchanged. This is not a forecast or an estimate from the ranked controls. The five largest positive control gaps show where to investigate for classic score improvement, not which work is most urgent. Check the reported unhealthy resource counts and confirm ownership and effort before committing work.
 

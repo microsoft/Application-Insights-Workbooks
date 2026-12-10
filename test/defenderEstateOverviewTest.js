@@ -352,4 +352,18 @@ describe('Defender estate overview', function () {
                 label.columnId !== 'AlertRecordId' && label.label !== 'Evidence record ID'));
         }
     });
+
+    it('links subscription recommendations only to supported reported Azure portal URLs', function () {
+        const content = loadWorkbookItems().get('estate_company_comparison_recommendations').content;
+        assert.match(content.query, /ReportedUrl = tostring\(properties\.links\.azurePortal\)/);
+        assert.match(content.query, /Report(?:edUrl) matches regex '\(\?i\)\^https:\/\/portal\[\.\]azure\[\.\]\(com\|us\|cn\)\(\[\/\?#\]\|\$\)'/);
+        assert.match(content.query, /Report(?:edUrl) matches regex '\(\?i\)\^portal\[\.\]azure\[\.\]\(com\|us\|cn\)\(\[\/\?#\]\|\$\)', strcat\("https:\/\/", ReportedUrl\), ""/);
+        assert.match(content.query, /\| project Recommendation, Risk, Severity, RecommendationUrl,/);
+        assert.ok(content.gridSettings.labelSettings.some(label =>
+            label.columnId === 'RecommendationUrl' && label.label === 'Investigate recommendation'));
+        const formatter = content.gridSettings.formatters.find(f => f.columnMatch === 'RecommendationUrl');
+        assert.strictEqual(formatter.formatter, 13);
+        assert.strictEqual(formatter.formatOptions.linkTarget, 'Url');
+        assert.strictEqual(formatter.formatOptions.linkLabel, 'Investigate recommendation');
+    });
 });
