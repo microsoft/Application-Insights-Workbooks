@@ -131,7 +131,7 @@ The Executive what-if and Application groups panels rendered without query error
 
 ## Source and license
 
-This workbook adapts material from the repository's Defender CSPM, Coverage, Regulatory compliance, and cost-planning workbooks. Provider plans is based on the [tabbed Coverage snapshot at `bc88d740`](https://github.com/billmcilhargey/Application-Insights-Workbooks/blob/bc88d74017876aee23b78f037572de686c4fc4a0/Workbooks/Azure%20Security%20Center/Coverage/Coverage.workbook). Later source changes are not automatically incorporated. See the repository [LICENSE](../../../LICENSE) for license terms and notices.
+This workbook adapts material from the repository's Defender CSPM, Coverage, Regulatory compliance, and cost-planning workbooks. The Provider plans queries and tab definitions are embedded here, not loaded from a version-pinned URL. Later source changes are not automatically incorporated. See the repository [LICENSE](../../../LICENSE) for license terms and notices.
 
 ## Contributor validation
 
