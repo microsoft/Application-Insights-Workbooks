@@ -54,6 +54,17 @@ describe('Defender estate overview', function () {
         assert.match(standard.content.query, /EstateComplianceStandard/);
     });
 
+    it('keeps compliance detail scope options readable without dropping their subscription and standard names', function () {
+        const items = loadWorkbookItems();
+        const scope = items.get('estate_compliance').content.items
+            .flatMap(item => item.content?.parameters || [])
+            .find(parameter => parameter.name === 'EstateComplianceDetailScope');
+        assert.ok(scope);
+        assert.match(scope.query, /coalesce\(SubscriptionName, subscriptionId\), ' - ', name/);
+        assert.doesNotMatch(scope.query, /name, ' \(', subscriptionId/);
+        assert.match(scope.query, /pack\('subscriptionId', subscriptionId, 'name', name\)/);
+    });
+
     it('opens provider plan coverage by provider and workload without manual coverage switches', function () {
         const items = loadWorkbookItems();
         const coverage = items.get('estate_coverage');
