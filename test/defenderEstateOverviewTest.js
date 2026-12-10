@@ -55,10 +55,12 @@ describe('Defender estate overview', function () {
         assert.match(recommendations.query, /join kind=inner/);
         assert.match(recommendations.query, /properties\.links\.azurePortal/);
         assert.match(recommendations.query, /\| take 25/);
+        assert.match(recommendations.query, /\| project Recommendation, Severity, RecommendationLink, AssessmentId$/);
+        assert.doesNotMatch(recommendations.query, /ReportedResourceId|ResourceId =/);
         assert.strictEqual(recommendations.gridSettings.rowLimit, 25);
         assert.match(recommendations.noDataMessage, /does not prove no recommendations/);
-        assert.ok(recommendations.gridSettings.formatters.some(f =>
-            f.columnMatch === 'Resource' && f.formatOptions.linkTarget === 'Resource'));
+        assert.ok(recommendations.gridSettings.formatters.every(f =>
+            !['Resource', 'ResourceId'].includes(f.columnMatch)));
         const guide = items.get('estate_company_comparison_score_guide').content.json;
         assert.match(guide, /Workbook selection does not carry/);
         assert.match(guide, /not interchangeable/);
@@ -262,6 +264,7 @@ describe('Defender estate overview', function () {
         const items = loadWorkbookItems();
         const snapshot = items.get('estate_company_vulnerability_snapshot').content;
         assert.strictEqual(snapshot.visualization, 'tiles');
+        assert.strictEqual(snapshot.size, 3);
         assert.match(snapshot.query, /mv-expand Cve = Cves limit 50/);
         assert.match(snapshot.query, /summarize Critical = max\(Critical\), High = max\(High\), Exploit = max\(Exploit\) by AssessmentId = id/);
         assert.match(snapshot.query, /\| where ReportingRecords > 0/);
