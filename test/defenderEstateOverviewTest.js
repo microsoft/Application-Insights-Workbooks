@@ -486,9 +486,11 @@ describe('Defender estate overview', function () {
         const items = loadWorkbookItems();
         const overview = items.get('estate_company_briefing').content.items;
         const summary = items.get('estate_company_path_names');
+        const empty = items.get('estate_company_path_details_empty');
         const browse = items.get('estate_company_path_details');
         const details = items.get('estate_company_path_name_details');
-        assert.strictEqual(overview[overview.indexOf(summary) + 1], browse);
+        assert.deepStrictEqual(overview.slice(overview.indexOf(summary) + 1, overview.indexOf(summary) + 3),
+            [empty, browse]);
         assert.strictEqual(browse.content.items.at(-1), details);
         assert.ok(summary.content.exportedParameters.some(p => p.fieldName === 'PathName' &&
             p.parameterName === 'EstateCompanyPathName' && p.defaultValue === ''));
@@ -508,6 +510,23 @@ describe('Defender estate overview', function () {
         const link = content.gridSettings.formatters.find(f => f.columnMatch === 'PathUrl');
         assert.strictEqual(link.formatter, 13);
         assert.deepStrictEqual(link.formatOptions, { linkTarget: 'Url', linkLabel: 'Investigate path' });
+    });
+
+    it('shows blank path records and selection guidance before a repeated path is selected', function () {
+        const empty = loadWorkbookItems().get('estate_company_path_details_empty');
+        assert.deepStrictEqual(empty.conditionalVisibility, {
+            parameterName: 'EstateCompanyPathName', comparison: 'isEqualTo', value: ''
+        });
+        const [intro, tip, table] = empty.content.items;
+        assert.deepStrictEqual(empty.content.items.map(item => item.type), [1, 1, 1]);
+        assert.strictEqual(intro.conditionalVisibility, undefined);
+        assert.match(intro.content.json, /Select a row in \*\*Repeated attack-path names\*\* above/);
+        assert.deepStrictEqual(tip.conditionalVisibility, {
+            parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On'
+        });
+        assert.match(tip.content.json, /ninja-cat-field-tip\.png.*Pick a path above/);
+        assert.strictEqual(table.content.json,
+            '| Subscription | Reported risk | Description | Investigate path |\n| --- | --- | --- | --- |');
     });
 
     it('browses each capped executive detail table in four scoped pages of 25 records', function () {
