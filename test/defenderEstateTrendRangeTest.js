@@ -76,6 +76,29 @@ describe('Defender estate global trend range', function () {
         }
     });
 
+    it('resets profile and presentation controls on both local reset steps', function () {
+        const defaults = {
+            EstateProfile: 'hunter',
+            ShowAdditionalInformation: 'On',
+            ShowAiPrompts: 'On',
+            ShowChangelog: 'Off'
+        };
+        for (const name of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate']) {
+            const content = items.get(name).content;
+            const query = JSON.parse(content.query);
+            const [row] = JSON.parse(query.content);
+            for (const [parameterName, defaultValue] of Object.entries(defaults)) {
+                assert.strictEqual(row[parameterName], defaultValue, `${name}: ${parameterName}`);
+                const exported = content.exportedParameters.find(p => p.parameterName === parameterName);
+                assert.strictEqual(exported.fieldName, parameterName, `${name}: ${parameterName}`);
+                assert.strictEqual(exported.defaultValue, defaultValue, `${name}: ${parameterName}`);
+            }
+            assert.strictEqual(Object.keys(row).at(-1), 'NextAction', name);
+            assert.strictEqual(content.exportedParameters.at(-1).parameterName,
+                'EstateLocalFilterResetAction', name);
+        }
+    });
+
     it('resets the range without making the reset action depend on the changing range parameter', function () {
         const parameters = items.get('wkbk_main_param').content.parameters;
         const range = parameters.find(parameter => parameter.name === 'EstateAlertTrendRange');
