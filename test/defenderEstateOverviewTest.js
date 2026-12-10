@@ -55,8 +55,8 @@ describe('Defender estate overview', function () {
         assert.match(recommendations.query, /join kind=inner/);
         assert.match(recommendations.query, /properties\.links\.azurePortal/);
         assert.match(recommendations.query, /\| take 25/);
-        assert.match(recommendations.query, /\| project Recommendation, Severity, RecommendationLink, AssessmentId$/);
-        assert.doesNotMatch(recommendations.query, /ReportedResourceId|ResourceId =/);
+        assert.match(recommendations.query, /\| project Recommendation, Severity, RecommendationLink$/);
+        assert.doesNotMatch(recommendations.query, /ReportedResourceId|ResourceId =|\| project .*AssessmentId$/);
         assert.strictEqual(recommendations.gridSettings.rowLimit, 25);
         assert.match(recommendations.noDataMessage, /does not prove no recommendations/);
         assert.ok(recommendations.gridSettings.formatters.every(f =>
