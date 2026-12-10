@@ -344,6 +344,7 @@ describe('Defender estate overview', function () {
         const items = loadWorkbookItems();
         const groups = items.get('estate_company_recurring_priorities').content;
         assert.strictEqual(groups.exportParameterName, 'EstateSelectedPriorityGroup');
+        assert.strictEqual(groups.exportFieldName, 'AssessmentKey');
         assert.match(groups.query, /make_set_if\(tolower\(ReportedResourceId\), ReportedResourceId startswith "\/subscriptions\/", 1000\)/);
         assert.match(groups.query, /TotalUnhealthyRecords = count\(\)/);
         const details = items.get('estate_priority_group_details');
@@ -651,6 +652,55 @@ describe('Defender estate overview', function () {
         }
     });
 
+    it('pages recurring priority groups above the ranking and not by individual assessment count', function () {
+        const items = loadWorkbookItems();
+        const name = 'estate_company_recurring_priorities';
+        const prefix = `${name}_browse`;
+        const actions = items.get('estate_company_actions').content.items.map(item => item.name);
+        const table = items.get(name).content;
+        const [context, savedContext, page] = items.get(`${prefix}_paging`).content.parameters;
+        const [probe] = items.get(`${prefix}_next_page_parameter`).content.parameters;
+        const next = items.get(`${prefix}_next_page`);
+        const pageNumber = `toint("{${page.name}:escape}")`;
+
+        assert.strictEqual(context.criteriaData[0].criteriaContext.resultVal,
+            '{subscriptions:base64}.{EstateActiveReviewSubscription:base64}');
+        assert.strictEqual(savedContext.criteriaData[0].criteriaContext.resultVal, '{EstateRecurringPriorityPageCursor:$.context}');
+        assert.strictEqual(page.criteriaData[1].criteriaContext.rightVal, context.name);
+        assert.strictEqual(page.criteriaData.at(-1).criteriaContext.resultVal, '1');
+        assert.strictEqual(table.gridSettings.rowLimit, 25);
+        assert.match(table.query, /\| order by CriticalRecords desc, HighRecords desc, TotalUnhealthyRecords desc, AssessmentKey asc\n\| take 100\n/);
+        assert.ok(table.query.includes(`| where RowIndex >= (${pageNumber} - 1) * 25 and RowIndex < ${pageNumber} * 25\n| order by RowIndex asc`));
+        assert.deepStrictEqual(probe.crossComponentResources, table.crossComponentResources);
+        assert.strictEqual(probe.queryType, table.queryType);
+        assert.deepStrictEqual(probe.query.match(/^\| where .+$/gm).slice(0, 3), table.query.match(/^\| where .+$/gm).slice(0, 3));
+        assert.strictEqual(probe.query.match(/\| extend PriorityRank = [^\n]+\n[^\n]+/)[0], table.query.match(/\| extend PriorityRank = [^\n]+\n[^\n]+/)[0]);
+        assert.ok(probe.query.endsWith([
+            '| where PriorityRank >= 3',
+            '| distinct AssessmentKey = tolower(name)',
+            '| take 100',
+            '| summarize MatchingGroups = count()',
+            `| project NextPage = iff(MatchingGroups > ${pageNumber} * 25, tostring(${pageNumber} + 1), "")`
+        ].join('\n')));
+        assert.deepStrictEqual(next.conditionalVisibility, {
+            parameterName: probe.name, comparison: 'isNotEqualTo', value: ''
+        });
+        const [link] = next.content.links;
+        assert.strictEqual(link.linkLabel, 'Next >');
+        assert.strictEqual(link.cellValue, 'EstateRecurringPriorityPageCursor');
+        assert.deepStrictEqual(JSON.parse(link.subTarget), {page: `{${probe.name}}`, context: `{${context.name}}`});
+        assert.deepStrictEqual(actions.slice(actions.indexOf(`${prefix}_page_1`), actions.indexOf(name)), [
+            ...[1, 2, 3, 4].map(number => `${prefix}_page_${number}`), next.name
+        ]);
+        for (let number = 2; number <= 4; number++) {
+            const previous = items.get(`${prefix}_page_${number}`).content.links.find(link => link.linkLabel === '< Previous');
+            assert.strictEqual(previous.cellValue, 'EstateRecurringPriorityPageCursor');
+            assert.deepStrictEqual(JSON.parse(previous.subTarget), number === 2 ? {} : {
+                page: String(number - 1), context: `{${context.name}}`
+            });
+        }
+    });
+
     it('clears executive detail selections and browse cursors on local and workbook resets', function () {
         const items = loadWorkbookItems();
         for (const name of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate',
@@ -661,7 +711,8 @@ describe('Defender estate overview', function () {
                 EstateCompanyPathName: '',
                 EstateCompanyPathPageCursor: '{}',
                 EstateComparisonPageCursor: '{}',
-                EstateComparisonScoreRecommendationPageCursor: '{}'
+                EstateComparisonScoreRecommendationPageCursor: '{}',
+                EstateRecurringPriorityPageCursor: '{}'
             })) {
                 assert.strictEqual(row[parameter], value, `${name}: ${parameter}`);
                 assert.ok(reset.exportedParameters.slice(0, -1).some(p => p.fieldName === parameter &&
