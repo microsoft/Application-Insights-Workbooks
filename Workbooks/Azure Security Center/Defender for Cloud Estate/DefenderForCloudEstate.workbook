@@ -4904,7 +4904,7 @@
                                     "type": 1,
                                     "name": "estate_company_comparison_score_guide",
                                     "content": {
-                                      "json": "#### Classic Secure Score · selected subscription\n\nSelect a control below to see its reported unhealthy recommendation records and affected resources. The raw point gap is not a promised score gain; resource counts can overlap. Definition mappings may be missing or limited to 400 IDs per control. Reselect a control after changing subscriptions.\n\n[Open Defender for Cloud in Azure](https://portal.azure.com/#blade/Microsoft_Azure_Security/SecurityMenuBlade/0) and choose the subscription, then **Recommendations → Switch to classic view** for classic score details. [Open Cloud recommendations in Microsoft Defender](https://security.microsoft.com/exposure-recommendations?tabId=CloudAssets) for the newer risk-based experience. Workbook selection does not carry to either portal; select the subscription there. The two score models are not interchangeable."
+                                      "json": "#### Classic Secure Score · selected subscription\n\n**Current vs. what-if:** Compare the reported score with an illustrative scenario that closes one quarter of the gap to 100%, assuming the applicable maximum stays the same. This is not a forecast, target, or estimate from the ranked controls."
                                     }
                                   },
                                   {
@@ -4912,21 +4912,51 @@
                                     "name": "estate_company_comparison_score_summary",
                                     "content": {
                                       "version": "KqlItem/1.0",
-                                      "title": "Selected subscription · classic Secure Score",
-                                      "query": "securityresources\n| where type =~ \"microsoft.security/securescores\" and subscriptionId =~ \"{EstateReviewSubscription:escape}\"\n| where tolower(id) == strcat(\"/subscriptions/\", tolower(subscriptionId), \"/providers/microsoft.security/securescores/ascscore\")\n| extend CurrentPoints = todouble(properties.score.current), MaxPoints = todouble(properties.score.max), Ratio = todouble(properties.score.percentage)\n| extend ValidScore = isnotnull(CurrentPoints) and isnotnull(MaxPoints) and MaxPoints > 0 and CurrentPoints >= 0 and CurrentPoints <= MaxPoints and isnotnull(Ratio) and Ratio between (0.0 .. 1.0)\n| project ScorePercent = iff(ValidScore, round(Ratio * 100.0, 1), real(null)), CurrentPoints, MaxPoints, ReportingState = case(MaxPoints == 0, \"No applicable maximum\", ValidScore, \"Reported\", \"Invalid / missing values\")",
+                                      "title": "Classic Secure Score (%) · reported and illustrative",
+                                      "query": "securityresources\n| where type =~ \"microsoft.security/securescores\" and subscriptionId =~ \"{EstateReviewSubscription:escape}\"\n| where tolower(id) == strcat(\"/subscriptions/\", tolower(subscriptionId), \"/providers/microsoft.security/securescores/ascscore\")\n| extend CurrentPoints = todouble(properties.score.current), MaxPoints = todouble(properties.score.max), Ratio = todouble(properties.score.percentage)\n| where isnotnull(CurrentPoints) and isnotnull(MaxPoints) and MaxPoints > 0 and CurrentPoints >= 0 and CurrentPoints <= MaxPoints and isnotnull(Ratio) and Ratio between (0.0 .. 1.0)\n| project Scenarios = pack_array(pack(\"Label\", \"Current (reported)\", \"Ratio\", Ratio), pack(\"Label\", \"What-if (25% of gap closed)\", \"Ratio\", Ratio + (1.0 - Ratio) * 0.25))\n| mv-expand Scenario = Scenarios limit 2\n| project Scenario = tostring(Scenario.Label), ScorePercent = round(todouble(Scenario.Ratio) * 100.0, 1)",
+                                      "size": 1,
                                       "queryType": 1,
                                       "resourceType": "microsoft.resourcegraph/resources",
                                       "crossComponentResources": ["{subscriptions}"],
-                                      "visualization": "table",
-                                      "noDataMessage": "No classic subscription score returned. Check scope, access and source reporting; this is not a zero or healthy score.",
-                                      "gridSettings": {
-                                        "labelSettings": [
-                                          {"columnId": "ScorePercent", "label": "Secure Score (%)"},
-                                          {"columnId": "CurrentPoints", "label": "Current points"},
-                                          {"columnId": "MaxPoints", "label": "Applicable maximum"},
-                                          {"columnId": "ReportingState", "label": "Reporting state"}
+                                      "visualization": "barchart",
+                                      "noDataMessage": "No valid classic subscription score with a positive applicable maximum was returned. Check scope, access and source reporting; this is not a zero or healthy score.",
+                                      "chartSettings": {
+                                        "xAxis": "Scenario",
+                                        "yAxis": ["ScorePercent"],
+                                        "ySettings": {"min": 0, "max": 100},
+                                        "showLegend": false
+                                      }
+                                    }
+                                  },
+                                  {
+                                    "type": 3,
+                                    "name": "estate_company_comparison_score_priorities",
+                                    "content": {
+                                      "version": "KqlItem/1.0",
+                                      "title": "Where to investigate first · top 5 classic score control gaps",
+                                      "query": "securityresources\n| where type =~ \"microsoft.security/securescores/securescorecontrols\"\n| where subscriptionId =~ \"{EstateReviewSubscription:escape}\"\n| extend ControlId = tolower(name), SubscriptionId = tolower(subscriptionId)\n| where tolower(id) == strcat(\"/subscriptions/\", SubscriptionId, \"/providers/microsoft.security/securescores/ascscore/securescorecontrols/\", ControlId)\n| extend Control = coalesce(tostring(properties.displayName), name), CurrentPoints = todouble(properties.score.current), MaxPoints = todouble(properties.score.max), Ratio = todouble(properties.score.percentage)\n| where isnotnull(CurrentPoints) and isnotnull(MaxPoints) and MaxPoints > 0 and CurrentPoints >= 0 and CurrentPoints <= MaxPoints and isnotnull(Ratio) and Ratio between (0.0 .. 1.0)\n| extend PointGap = MaxPoints - CurrentPoints\n| where PointGap > 0\n| order by PointGap desc, Control asc, id asc\n| take 5\n| project Control, PointGap",
+                                      "size": 1,
+                                      "queryType": 1,
+                                      "resourceType": "microsoft.resourcegraph/resources",
+                                      "crossComponentResources": ["{subscriptions}"],
+                                      "visualization": "barchart",
+                                      "noDataMessage": "No positive gaps were returned for valid controls. Check the control table for missing, invalid, or non-applicable scores before drawing conclusions.",
+                                      "chartSettings": {
+                                        "xAxis": "Control",
+                                        "yAxis": ["PointGap"],
+                                        "ySettings": {"min": 0},
+                                        "showLegend": true,
+                                        "seriesLabelSettings": [
+                                          {"seriesName": "PointGap", "label": "Raw point gap", "color": "blue"}
                                         ]
                                       }
+                                    }
+                                  },
+                                  {
+                                    "type": 1,
+                                    "name": "estate_company_comparison_score_priority_guide",
+                                    "content": {
+                                      "json": "**Decide where to spend time:** Address urgent exposures first. For score improvement, start with the largest gaps, then check reported unhealthy resource counts and select the matching control below to review mapped recommendations. Confirm the owner and effort before committing work. Point gaps are not guaranteed gains, and resource counts can overlap. Definition mappings may be missing or limited to 400 IDs per control. Reselect a control after changing subscriptions.\n\n[Open Defender for Cloud in Azure](https://portal.azure.com/#blade/Microsoft_Azure_Security/SecurityMenuBlade/0) and choose the subscription, then **Recommendations → Switch to classic view** for classic score details. [Open Cloud recommendations in Microsoft Defender](https://security.microsoft.com/exposure-recommendations?tabId=CloudAssets) for the newer risk-based experience. Workbook selection does not carry to either portal; select the subscription there. The two score models are not interchangeable."
                                     }
                                   },
                                   {

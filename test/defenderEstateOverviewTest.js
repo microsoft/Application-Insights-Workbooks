@@ -40,7 +40,17 @@ describe('Defender estate overview', function () {
         const summary = items.get('estate_company_comparison_score_summary').content;
         assert.match(summary.query, /subscriptionId =~ "\{EstateReviewSubscription:escape\}"/);
         assert.match(summary.query, /securescores\/ascscore/);
-        assert.match(summary.query, /Invalid \/ missing values/);
+        assert.strictEqual(summary.visualization, 'barchart');
+        assert.deepStrictEqual(summary.chartSettings.ySettings, { min: 0, max: 100 });
+        assert.match(summary.query, /MaxPoints > 0.*Ratio between \(0\.0 \.\. 1\.0\)/);
+        assert.match(summary.query, /pack\("Label", "Current \(reported\)", "Ratio", Ratio\)/);
+        assert.match(summary.query, /pack\("Label", "What-if \(25% of gap closed\)", "Ratio", Ratio \+ \(1\.0 - Ratio\) \* 0\.25\)/);
+        assert.match(summary.noDataMessage, /not a zero or healthy score/);
+        const priorities = items.get('estate_company_comparison_score_priorities').content;
+        assert.strictEqual(priorities.visualization, 'barchart');
+        assert.match(priorities.query, /subscriptionId =~ "\{EstateReviewSubscription:escape\}"/);
+        assert.match(priorities.query, /MaxPoints > 0.*CurrentPoints <= MaxPoints/);
+        assert.match(priorities.query, /PointGap = MaxPoints - CurrentPoints\n\| where PointGap > 0\n\| order by PointGap desc, Control asc, id asc\n\| take 5/);
         const controls = items.get('estate_company_comparison_score_controls').content;
         assert.match(controls.query, /subscriptionId =~ "\{EstateReviewSubscription:escape\}"/);
         assert.match(controls.query, /securescores\/ascscore\/securescorecontrols/);
@@ -61,7 +71,7 @@ describe('Defender estate overview', function () {
         assert.match(recommendations.noDataMessage, /does not prove no recommendations/);
         assert.ok(recommendations.gridSettings.formatters.every(f =>
             !['Resource', 'ResourceId'].includes(f.columnMatch)));
-        const guide = items.get('estate_company_comparison_score_guide').content.json;
+        const guide = items.get('estate_company_comparison_score_priority_guide').content.json;
         assert.match(guide, /Workbook selection does not carry/);
         assert.match(guide, /not interchangeable/);
         for (const [name, titleText] of [
