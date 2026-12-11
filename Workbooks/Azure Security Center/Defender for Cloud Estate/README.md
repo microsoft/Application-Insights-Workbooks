@@ -1,35 +1,73 @@
-# Defender for Cloud Estate
+# <img src="./Images/ninja-cat.png" alt="" width="40" height="40" /> Defender for Cloud Estate
 
-[Open the workbook definition](./DefenderForCloudEstate.workbook) in Azure Monitor Workbooks. This read-only workbook brings Defender for Cloud posture and investigation evidence into one estate-level view. It reads reported Azure Resource Graph, Azure Resource Manager, and—where selected—Log Analytics data; it does not change Azure resources or assign work.
+Bring cloud security posture, investigation, response, and assurance evidence together in one read-only Azure Workbook. Explore reported Microsoft Defender for Cloud data across the subscriptions you can access, then follow supported links to investigate in the source portal.
 
-The workbook uses original artwork for this project. The Ninja Cat mascot and profile images are not official Microsoft Ninja Cat or Defender logos. Artwork is loaded from pinned public GitHub URLs; workbook content and controls remain available if images do not load.
+The workbook queries Azure Resource Graph, Azure Resource Manager, and, for selected log-backed views, Log Analytics. It does not change resources, configure protection, or assign work. Results depend on your permissions, selected scope, source data, and retention.
 
-## What's included
+> [!IMPORTANT]
+> This is a view of **reported evidence**, not a complete inventory, an independent audit, or a business-impact assessment. Missing or inaccessible data does not mean an estate is healthy. Verify important findings and scope in the source service.
 
-- **Security Hunter** — security investigations, alerts, attack paths, findings, Secure Score, vulnerability and connected-estate views, diagnostics, and assurance. Its **Security Manager** navigation link switches the selected profile to Security Manager.
-- **Security Manager** — operational posture and remediation, vulnerability management, compliance, Zero Trust evidence, and core diagnostics.
-- **Executive** — Executive overview, action priorities, incident evidence, assurance, Zero Trust summary, and vulnerability exposure.
-- **Executive application portfolio** — BISO engagement guidance, application groups based on an Azure resource tag, and a posture what-if for configuration and vulnerability remediation assumptions.
+## Get started
 
-The workbook header shows the selected profile's Ninja Cat badge and subtitle. The profile selector changes navigation and query eligibility, not access or subscription scope. The workbook is a current reported-data view, not a complete inventory, independent audit, or business-impact assessment. Missing or inaccessible evidence must not be interpreted as healthy.
+1. Open [DefenderForCloudEstate.workbook](./DefenderForCloudEstate.workbook). In Azure Workbooks, create an empty workbook, open **Advanced Editor**, paste the definition, and select **Apply**. See the [testing guide](../../../Documentation/Testing.md) for detailed import guidance.
+2. Open **Settings → Scope** and review **Subscriptions** and **Log Analytics workspaces**. The initial **All** scope may include every accessible subscription and up to 100 listed workspaces. Select a narrower scope when appropriate.
+3. In **Settings**, choose a **Profile View** and review the current values under **Verify settings**. Choose the trend range and paging limits for your investigation.
+4. Open a relevant view, select a row where prompted, and follow supported investigation links. Confirm the tenant and scope again in the destination portal; workbook selections do not carry over.
 
-## Scope and use
+Use an account with permission to read the selected subscriptions, Defender for Cloud information, and any Log Analytics workspaces and tables you want to query. Some features require Defender plans, connectors, Sentinel data, continuous exports, or sufficient retained history. The workbook does not grant those permissions or enable these services.
 
-Open **Settings** just before **Diagnostics** in Security Hunter or Security Manager, or next to **Executive briefing** in Executive. Use it to change **Profile View**, show or hide **Ninja Cat field guide** tips and **Ninja Cat AI prompts**, or read the **Changelog**. **Verify settings**, just below **Scope**, shows the current value of each setting and what to check after changing it. The tips explain each setting when the field guide is on; AI prompts are suggestions and do not run automatically.
+## Choose a profile
 
-**Rows per page** defaults to 25; choose 10, 50, or 100 to adjust it. The separate **Paged table limit** defaults to 100 total rows per table and can be raised to 250 or 500. Navigation is hidden when the results fit on one page. Otherwise the pager shows the actual page count, with **Next** only when another page exists. Neither setting changes fixed detail previews, charts, or totals. The grid's search box filters only the current page and does not change the pager.
+The header changes its badge and subtitle with the selected profile. Change profiles in **Settings → Profile View**; the selector changes navigation and query eligibility, not permissions or subscription scope.
 
-The workbook starts with the subscriptions available in the Azure portal’s current scope. Review **Subscriptions** before interpreting results. Azure Lighthouse subscriptions may be available when delegated and exposed in the portal; select the intended subscriptions explicitly. The workbook does not switch directories, create delegations, grant access, or guarantee single-tenant scope when **All** includes delegated subscriptions.
+| Profile | Designed for | Explore |
+|---|---|---|
+| <img src="./Images/profile-security-hunter.png" alt="" width="28" height="28" /> **Security Hunter** | Investigators following alerts and findings | Executive briefing, Secure Score, alerts, attack paths, findings, remediation, response, assurance, and diagnostics. |
+| <img src="./Images/profile-security-manager.png" alt="" width="28" height="28" /> **Security Manager** | Teams prioritizing operational work | Operational posture, remediation queue, vulnerability management, response performance, assurance, and diagnostics. |
+| <img src="./Images/profile-executive.png" alt="" width="28" height="28" /> **Executive** | Leaders reviewing priorities and evidence gaps | Executive overview, action priorities, incident evidence, assurance, Zero Trust assessment, and vulnerability exposure. |
 
-Secure Score uses the global **Subscriptions** picker for subscription scores, controls, and exported history. The subscription scorecard summarizes reporting coverage, subscriptions without a valid score, and the observed weighted score in three tiles above the per-subscription detail table. Choosing a Log Analytics export workspace does not change the subscription scope.
+The Executive portfolio adds BISO engagement guidance, application grouping by an Azure resource tag, and an illustrative posture what-if. It is not a forecast.
 
-Set **Subscriptions** and **Log Analytics workspaces** in **Settings → Scope**. Workspaces default to **All** in the current subscription scope (up to 100 listed workspaces). Choose individual workspaces to narrow the scope or clear the selection for none. Review the workspace selection after changing subscriptions.
+## Explore the workbook
 
-Change the **Global trend time range** using the tabs in **Settings → History**. It controls Defender alert activity, Secure Score daily and control history, weekly compliance history, and Log Analytics workspace usage. It defaults to 7 days; choose 7, 14 or 30 UTC dates including today, or 3 or 6 calendar months through today. Longer ranges require retained source data. The first compliance week may be partial. Current-state tables, 7/30-day score comparisons, incident cohorts and explicitly fixed diagnostic windows remain independent.
+| Capability | What you can do | Keep in mind |
+|---|---|---|
+| **Executive briefing** | Review estate-wide posture, repeated attack-path names, action priorities, incident evidence, and a subscription comparison. | Reported records and snapshots are not unique asset totals or a risk-based Cloud Secure Score. |
+| **Secure Score** | Compare subscription scores and reported controls, inspect mapped recommendations, and review exported history. | The classic score differs from Defender's newer risk-based score; history requires continuous export. |
+| **Alerts and response** | Filter alerts, inspect reported entities and evidence, and review alert backlog and Sentinel incident closure metrics. | Defender alerts and Sentinel incidents are separate datasets with different scopes and time windows. |
+| **Attack paths and findings** | Search paths, investigate reported records, browse assessments, and explore CIEM, API security, and reported ATT&CK mappings. | Technique mappings and path records do not establish detection coverage or unique exposed assets. |
+| **Vulnerability management** | Explore CVEs and workload observations for machines, images, containers, SQL, and DevOps dependencies. | Observations and assessment records are not a complete inventory or unique vulnerability counts. |
+| **Assurance and inventory** | Review compliance and reporting, connected estate, DevOps evidence, software inventory, attack-path evidence, Zero Trust, and provider plans. | Reporting and plan configuration do not prove protection, scan success, compliance, or certification. |
+| **Cost planning reference** | Explore estimate summaries, cloud and serverless breakdowns, and API planning assumptions. | Estimates are planning aids, not invoices or guaranteed prices. |
+| **Diagnostics** | Inspect subscription scope, resource and Log Analytics diagnostics, exports, Sentinel and compliance configuration, and filter guidance. | Available diagnostic views vary by profile and require access to their source data. |
 
-Use **Reset page filters** on a page to clear that page's filters, selections, and saved page position without changing subscription or workspace scope, profile, global trend range, or workbook settings. Use **Reset workbook** in **Settings** to restore all workbook filters, views, selections, and configurable values, including the default 25 rows per page, 100-row table limit, 7-day trend range, and both scope pickers set to **All**. This can query every accessible subscription and workspace. Reset actions alternate automatically after each selection. Browser-native table search and column sorting are not reset.
+## <img src="./Images/ninja-cat-field-tip.png" alt="" width="22" height="22" /> Settings and scope
+
+Open **Settings** immediately before **Diagnostics** in the technical profiles, or next to **Executive briefing** in Executive. The scope pickers are followed by **Verify settings**, which displays current values and suggested checks.
+
+| Setting | Purpose and default |
+|---|---|
+| **Subscriptions** | Scope Defender for Cloud and other subscription-based views. Defaults to **All** available in the portal's current scope. |
+| **Log Analytics workspaces** | Scope incident and log-backed views. Defaults to **All** in the current subscription scope; the list contains at most 100 workspaces. Select individual workspaces or clear the selection for none. |
+| **Profile View** | Switch the workbook's navigation and header. Defaults to **Security Hunter**. |
+| <img src="./Images/ninja-cat-field-tip.png" alt="" width="18" height="18" /> **Ninja Cat field guide** | Show optional tips about controls and interpretation. Defaults to **On**; essential caveats remain visible when tips are off. |
+| <img src="./Images/ninja-cat-prompt.png" alt="" width="18" height="18" /> **Ninja Cat AI prompts** | Show suggested prompts on supported pages. Defaults to **On**. Prompts are copied and used manually in an approved AI experience; the workbook does not run them automatically. |
+| **Global trend time range** | Set the History tabs to 7 days (default), 14 days, 30 days, 3 months, or 6 months. Applies to the specified alert, Secure Score, compliance-history, and workspace-usage trends. |
+| **Paged table limit** | Cap the total browsable rows per supported table at 100 (default), 250, or 500. |
+| **Rows per page** | Show 10, 25 (default), 50, or 100 rows at a time in supported paged tables. |
+| <img src="./Images/ninja-cat-changelog.png" alt="" width="18" height="18" /> **Changelog** | Show or hide the workbook's release notes. Defaults to **Off**. |
+
+**All** subscriptions can include Azure Lighthouse delegations visible in the portal. The workbook does not switch directories, create delegations, grant access, or guarantee single-tenant scope. Review the workspace selection after changing subscriptions: previously selected workspaces can be retained or removed when the list refreshes. Clearing it disables log-backed incident panels.
+
+Longer trend ranges require retained source data; the first compliance week may be partial. Current-state views, fixed incident and diagnostic windows, and 7/30-day score comparisons remain independent. Paging settings do not change fixed detail previews, charts, or totals. Navigation appears when results span multiple pages; **Next** appears only when a later page exists. Grid search and column-header sorting apply only to the displayed page; where available, **Sort all pages** sorts the complete browsable result before paging.
+
+**Reset page filters** clears the current page's filters, selections, and saved page position without changing global scope, profile, or settings. **Reset workbook** in Settings restores workbook defaults, including scope, filters, views, settings, and paging. Resetting scope to **All** can query every accessible subscription and workspace. Neither action clears browser-native grid search or column sorting.
 
 Changing scope does not clear local filter inputs. A saved page applies only when its filters and subscription scope match; the Executive incident list also checks the Log Analytics workspace selection. **Diagnostics → Filter guide** lists the defaults and shows the current global scope.
+
+## Investigation and evidence guide
+
+### Alerts, findings, and action priorities
 
 In **Alerts**, **View details** opens a context pane with the reported description, remediation, entities, resource identifiers and additional alert properties. **Reported entities** previews the first entry and indicates when more are available. To inspect parsed entries or open reported Azure resources, select the row and load **Entity and resource links**. The optional table shows up to 250 entries in source order, distinguishes RBAC metadata and unrecognized entries from named entities, and opens source fields through **View source entry**. Entry counts are not affected-resource counts; resource links require a reported Azure ID. Opening the pane does not itself select the row.
 
@@ -37,9 +75,13 @@ In **Findings → ATT&CK-mapped assessment posture → Techniques**, search and 
 
 In **Action priorities**, browse recurring high-priority recommendations up to the configured limit. Use **Sort all pages** to reorder those same groups by recommendation name or any displayed count; column headers only sort the current page. Saved pages apply only when the subscription scope, sort, and paging settings match. Select a recommendation to see up to 250 unhealthy assessment records, with reported status, remediation, Azure resource IDs and supported service-reported recommendation links. The separate distinct Azure ID count is capped at 1,000 and excludes missing and non-Azure IDs. Load **Resource-first recommendation review** to select a reported Azure ID and review its unhealthy records. These records and IDs are not Defender's exposed-asset totals.
 
+### Executive posture and attack paths
+
 **Executive overview** includes an initiative crosswalk, repeated attack-path names and a vulnerability evidence snapshot. Vulnerability tiles count unhealthy assessment records with reported Critical, High or positive exploit signals; categories can overlap, at most 50 CVEs per assessment are examined, and missing CVE lists are excluded. They are not unique CVEs, affected-asset counts or the initiative's risk-based score.
 
 Select a row in **Repeated attack-path names** to browse records with that exact name in the current subscription scope, highest reported risk first. Until a row is selected, **Path records** shows only headers and selection guidance; no detail query runs. **Investigate path** opens the individual record in Defender for Cloud when the required link fields are reported. Both reset actions clear the selection.
+
+### Assurance, coverage, and inventory
 
 **Assurance & inventory → DevOps evidence** groups reported repository and GitLab project records by connector, organization and project, with onboarding states. Organizations or projects with no reported child records are not included. Onboarding is not scan success or coverage. Pipeline inventory, scan freshness, repository-level finding presence and repository-to-runtime mapping remain unassessed; use the linked Defender guidance rather than inferring them from names.
 
@@ -50,6 +92,8 @@ Select a row in **Repeated attack-path names** to browse records with that exact
 **Assurance & inventory → Compliance & reporting** is available in both technical profiles. Its **Overview** starts with four compact tiles: selected visible subscriptions and the reporting ratios and missing counts for classic Secure Score, recommendations, and regulatory standards. These tiles follow subscription scope, not the standard filter. Reporting means records were returned, not that controls passed. **Selected standard coverage** and the workload, control, recommendation, and history views retain the standard-specific workflow. Both profiles can open **Connected estate** for connector inventory.
 
 In **Security Hunter → Assurance & inventory → Provider plans**, choose a provider tab for Azure, AWS, GCP, GitHub, Azure DevOps, GitLab, Docker Hub, or JFrog. The provider overview shows relative coverage among reported plan states and absolute status by subscription or connector. Where available, nested plan tabs show detailed settings. Azure includes **Hybrid / Arc** and **APIs**; Arc heartbeat evidence uses the global Log Analytics workspace selection, and live API details require selecting an API Management service. Plan configuration does not prove that a resource is protected or that a scan ran. Use **Connected estate** for connector inventory, **DevOps evidence** for repository observations, and **Compliance & reporting** for control results.
+
+### Application portfolio and Secure Score
 
 Set the application ID tag key in **Executive → Executive overview → Load Executive portfolio evidence and what-if**. The default is `ApplicationId`; the tag key must match its exact casing. A resource without a matching, nonblank tag is **Unmapped**. Verify your resource tags and authoritative application inventory before using the rollup as portfolio coverage. Counts represent unhealthy assessment records, not unique vulnerabilities, assets, or applications.
 
@@ -62,6 +106,8 @@ The table lists classic `ascScore` controls for the selected subscription. Selec
 In **Controls & improvement**, five summary tiles show subscription/control matches, score states and definition-mapping availability before the 1,000-row detail-table limit. Definition-mapping availability can overlap the score-state counts; a zero applicable maximum is not a 0% score. The detail table shows control names instead of GUIDs, and falls back to the subscription ID if a subscription name is unavailable. The mapped assessment coverage and unhealthy records tables show headers without data until a control is selected. Find a control with a nonzero **Reported definition IDs** count, then choose it in **Control for recommendation evidence** to load records across the selected subscriptions. For native control details, follow the Azure handoff and select the subscription and control in classic view; there is no per-control deep link.
 
 The **Executive Posture what-if** is a planning scenario, not a forecast. It assumes no new findings, unchanged scope, and successful reassessment; it does not predict Secure Score, incidents, or business loss. At 0%, the estimate remains at the observed baseline. Other and unclassified findings are not reduced by the configuration and vulnerability assumptions.
+
+### Incident and response data
 
 Incident metrics use the global **Log Analytics workspaces** selection and require access to Sentinel `SecurityIncident` data. They cover incidents reported in those workspaces, not necessarily the selected Defender resources. The selector can include up to 100 workspaces; narrow subscription scope and review workspace selection when necessary. **Default items** is hidden; choose **All**, individual workspaces, or clear the selection to disable log-backed incident panels.
 
@@ -116,11 +162,20 @@ During the transition from grouped to individual recommendations, parent assessm
 
 The live review covered Overview, Security metrics, a cloud-patching metric's overview and recommendation drilldown, Security recommendations, and History. The cloud-patching drilldown showed no matching recommendations despite a nonzero count; exact recommendation membership was therefore not verified. The workbook does not import initiative scores, targets, progress, weights, asset denominators, trends or history. Use the linked Defender views for those values and confirm tenant/scope; workbook filters do not carry over.
 
-## Test-tenant validation
+## Validation and known limitations
 
-The Executive what-if and Application groups panels rendered without query errors in the tested tenant. Changing both what-if assumptions changed the estimate, and restoring them to 0% restored the baseline. Application groups returned **Unmapped** for that test scope; this is a scope-specific tag-mapping result, not evidence that the workbook-wide mapping is broken or complete. No tenant-specific counts or resource identifiers are published here.
+In an earlier test-tenant run, the Executive what-if and Application groups panels rendered without query errors. Changing the assumptions changed the estimate, and restoring them to 0% restored the baseline. Application groups returned **Unmapped** for that test scope; this is a scope-specific tag-mapping result, not evidence that the workbook-wide mapping is broken or complete. Recent Settings, scope, reset, and header changes have not been verified in the tenant. No tenant-specific counts or resource identifiers are published here.
 
-## Changelog
+## <img src="./Images/ninja-cat-changelog.png" alt="" width="24" height="24" /> Changelog
+
+### Unreleased
+
+- Personalizes the workbook header with the selected profile's badge and subtitle.
+- Brings subscription and workspace scope, profile, trend range, paging, field tips, AI prompts, changelog, and workbook reset into **Settings**. **Verify settings** summarizes current choices.
+- Adds page-specific reset actions, a full workbook reset, and configurable pagination; recurring recommendation groups can be sorted across pages.
+- Adds Ninja Cat badges for the field guide, AI prompts, and changelog.
+
+The entries below describe behavior at the time of each release; current controls are documented under [Settings and scope](#settings-and-scope).
 
 ### v0.03 — Recommendation browsing and compliance reporting
 
@@ -145,6 +200,8 @@ The Executive what-if and Application groups panels rendered without query error
 ## Source and license
 
 This workbook adapts material from the repository's Defender CSPM, Coverage, Regulatory compliance, and cost-planning workbooks. The Provider plans queries and tab definitions are embedded here, not loaded from a version-pinned URL. Later source changes are not automatically incorporated. See the repository [LICENSE](../../../LICENSE) for license terms and notices.
+
+The Ninja Cat mascot and profile badges are original artwork for this project, not official Microsoft Ninja Cat or Defender logos. The workbook loads images from pinned public GitHub URLs; workbook content and controls remain available if images do not load.
 
 ## Contributor validation
 
