@@ -750,6 +750,27 @@ describe('Defender estate overview', function () {
         assert.strictEqual(controls.find(item => item.name === 'estate_ai_field_guide_intro').conditionalVisibility.parameterName, 'ShowAiPrompts');
     });
 
+    it('shows the current value of every Settings control even with the field guide off', function () {
+        const items = loadWorkbookItems();
+        const settings = items.get('estate_workbook_settings_workspace');
+        const verification = settings.content.items.find(item => item.name === 'estate_settings_verification');
+        assert.strictEqual(verification.conditionalVisibility, undefined);
+        const rows = verification.content.json.split('\n').filter(line => /\{[^}]+\}/.test(line));
+        assert.deepStrictEqual(rows.map(row => row.match(/\{([^}]+)\}/)[1]), [
+            'EstateProfileLabel', 'ShowAdditionalInformation', 'ShowAiPrompts', 'EstateAlertTrendRange:label',
+            'EstateBrowseLimit', 'EstateBrowsePageSize', 'ShowChangelog'
+        ]);
+        assert.ok(rows.every(row => row.split('|')[3].trim().length > 0));
+
+        const profile = items.get('wkbk_main_param').content.parameters.find(p => p.name === 'EstateProfileLabel');
+        const profileLabels = new Map(profile.criteriaData.map(({ criteriaContext }) => [
+            criteriaContext.rightVal, criteriaContext.resultVal
+        ]));
+        for (const option of items.get('estate_profile_choices').content.links) {
+            assert.strictEqual(profileLabels.get(option.subTarget), option.linkLabel);
+        }
+    });
+
     it('moves both full reset states into settings with an always-visible scope warning', function () {
         const topLevel = new Map(loadWorkbook().items.map(item => [item.name, item]));
         assert.ok(!topLevel.has('estate_reset_all_local_filters'));

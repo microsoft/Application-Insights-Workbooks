@@ -15,7 +15,7 @@ The profile selector changes navigation and query eligibility, not access or sub
 
 ## Scope and use
 
-Open **Settings** just before **Diagnostics** in Security Hunter or Security Manager, or next to **Executive briefing** in Executive. Use it to change **Profile View**, show or hide **Ninja Cat field guide** tips and **Ninja Cat AI prompts**, or read the **Changelog**. The tips explain each setting when the field guide is on; AI prompts are suggestions and do not run automatically.
+Open **Settings** just before **Diagnostics** in Security Hunter or Security Manager, or next to **Executive briefing** in Executive. Use it to change **Profile View**, show or hide **Ninja Cat field guide** tips and **Ninja Cat AI prompts**, or read the **Changelog**. **Verify settings** shows the current value of each setting and what to check after changing it. The tips explain each setting when the field guide is on; AI prompts are suggestions and do not run automatically.
 
 **Rows per page** defaults to 25; choose 10, 50, or 100 to adjust it. The separate **Paged table limit** defaults to 100 total rows per table and can be raised to 250 or 500. Navigation is hidden when the results fit on one page. Otherwise the pager shows the actual page count, with **Next** only when another page exists. Neither setting changes fixed detail previews, charts, or totals. The grid's search box filters only the current page and does not change the pager.
 
