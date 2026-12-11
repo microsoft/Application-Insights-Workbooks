@@ -275,8 +275,8 @@ describe('Defender estate overview', function () {
         assert.match(alerts.query, /EntitySummary = tostring\(PageRow\.EntitySummary\), AlertEvidence$/);
         assert.doesNotMatch(alerts.query, /"ReportedEntities",/);
         assert.strictEqual((alerts.query.match(/\| mv-expand\b/g) || []).length, 1);
-        assert.match(alerts.query, /\| order by GeneratedUtc desc, AlertId asc\n\| take 250/);
-        assert.match(alerts.query, /RowIndex >= \(toint\("\{EstateAlertPage:escape\}"\) - 1\) \* 25 and RowIndex < toint\("\{EstateAlertPage:escape\}"\) \* 25/);
+        assert.match(alerts.query, /\| order by GeneratedUtc desc, AlertId asc\n\| take \{EstateBrowseLimit\}/);
+        assert.match(alerts.query, /RowIndex >= \(toint\("\{EstateAlertPageInfo:\$\.current\}"\) - 1\) \* 25 and RowIndex < toint\("\{EstateAlertPageInfo:\$\.current\}"\) \* 25/);
         assert.strictEqual(alerts.gridSettings.rowLimit, 25);
         assert.strictEqual(alerts.exportFieldName, 'AlertId');
         assert.strictEqual(alerts.exportParameterName, 'EstateSelectedAlert');
@@ -504,7 +504,7 @@ describe('Defender estate overview', function () {
         assert.deepStrictEqual(content.crossComponentResources, summary.content.crossComponentResources);
         assert.match(content.query, /ReportedPathName = coalesce\(tostring\(properties\.displayName\), tostring\(properties\.DisplayName\)\)/);
         assert.match(content.query, /PathName = coalesce\(ReportedPathName, "Not reported"\)\n\| where PathName == "\{EstateCompanyPathName:escapejson\}"/);
-        assert.match(content.query, /RiskRank = case\(Risk =~ "Critical", 4, Risk =~ "High", 3,.*\n\| order by RiskRank desc, id asc\n\| take 100/);
+        assert.match(content.query, /RiskRank = case\(Risk =~ "Critical", 4, Risk =~ "High", 3,.*\n\| order by RiskRank desc, id asc\n\| take \{EstateBrowseLimit\}/);
         assert.match(content.query, /project Subscription = coalesce\(SubscriptionName, subscriptionId\), Risk, Description/);
         assert.match(content.query, /PathUrl = iff\(isnotempty\(PathType\) and isnotempty\(ReportedPathName\) and isnotempty\(name\),/);
         assert.match(content.query, /"\/attackPathId\/", url_encode_component\(name\)\), ""\)/);
@@ -530,55 +530,11 @@ describe('Defender estate overview', function () {
             '| Subscription | Reported risk | Description | Investigate path |\n| --- | --- | --- | --- |');
     });
 
-    it('browses each capped executive detail table in four scoped pages of 25 records', function () {
+    it('counts the filtered subscription detail types before computing shared pagination', function () {
         const items = loadWorkbookItems();
         const compare = 'estate_company_comparison';
-        for (const [group, page, scope, tables] of [
-            ['estate_company_path_details', 'EstateCompanyPathPage',
-                ['subscriptions', 'EstateCompanyPathName'], ['estate_company_path_name_details']],
-            [`${compare}_browse`, 'EstateComparisonPage',
-                ['subscriptions', 'EstateReviewSubscription', 'EstateComparisonDetailView'],
-                ['high_alerts', 'critical_alerts', 'active_alerts', 'recommendations', 'paths', 'standards', 'score_controls']
-                    .map(table => `${compare}_${table}`)],
-            [`${compare}_score_recommendation_browse`, 'EstateComparisonScoreRecommendationPage',
-                ['subscriptions', 'EstateReviewSubscription', 'EstateComparisonScoreControl'], [`${compare}_score_recommendations`]]
-        ]) {
-            const params = items.get(`${group}_paging`).content.parameters;
-            const context = params.find(p => p.name === `${page}Context`);
-            assert.strictEqual(context.criteriaData[0].criteriaContext.resultVal,
-                scope.map(p => `{${p}:base64}`).join('.'));
-            const resolver = params.find(p => p.name === page).criteriaData.map(rule => rule.criteriaContext);
-            assert.ok(resolver.some(rule => rule.leftOperand === `${page}SavedContext` &&
-                rule.operator === '==' && rule.rightVal === `${page}Context` && rule.resultVal === `{${page}Cursor:$.page}`));
-            assert.strictEqual(resolver.find(rule => rule.operator === 'Default').resultVal, '1');
-            for (let n = 1; n <= 4; n++) {
-                const step = items.get(`${group}_page_${n}`);
-                assert.deepStrictEqual(step.conditionalVisibility, {
-                    parameterName: page, comparison: 'isEqualTo', value: `${n}`
-                });
-                const links = step.content.links.map(link => {
-                    assert.strictEqual(link.cellValue, `${page}Cursor`);
-                    const target = JSON.parse(link.subTarget);
-                    if (target.page) assert.strictEqual(target.context, `{${page}Context}`);
-                    return Number(target.page ?? 1);
-                });
-                assert.deepStrictEqual(links, [[1], [1, 2], [1, 2, 3], [1, 3, 4]][n - 1]);
-            }
-            for (const table of tables) {
-                const {title, query, gridSettings} = items.get(table).content;
-                const pageNumber = `toint("{${page}:escape}")`;
-                assert.strictEqual(gridSettings.rowLimit, 25, table);
-                assert.doesNotMatch(title, /first 25|up to 25/, table);
-                assert.match(query, /\| order by [^\n]+\n\| take 100\n/, table);
-                assert.match(query, /make_list\(pack\([^\n]+\), 100\)\n\| mv-expand with_itemindex=RowIndex PageRow = PageRows limit 100/, table);
-                assert.ok(query.includes(`| where RowIndex >= (${pageNumber} - 1) * 25 and RowIndex < ${pageNumber} * 25\n| order by RowIndex asc`), table);
-            }
-        }
-
-        const hasNext = items.get(`${compare}_browse_paging`).content.parameters
-            .find(parameter => parameter.name === 'EstateComparisonHasNextPage');
-        assert.ok(hasNext);
-        assert.match(hasNext.query, /MatchingRecords > CurrentPage \* 25/);
+        const info = items.get(`${compare}_browse_paging`).content.parameters
+            .find(parameter => parameter.name === 'EstateComparisonPageInfo');
         for (const [view, type] of [
             ['secure_score', 'securescores/securescorecontrols'],
             ['high_alerts', 'locations/alerts'],
@@ -588,117 +544,107 @@ describe('Defender estate overview', function () {
             ['paths', 'attackpaths'],
             ['standards', 'regulatorycompliancestandards']
         ]) {
-            assert.ok(hasNext.query.includes(`DetailView == "${view}"`));
-            assert.ok(hasNext.query.includes(`microsoft.security/${type}`));
-        }
-        for (let page = 1; page <= 3; page++) {
-            const next = items.get(`${compare}_browse_next_${page}`);
-            assert.deepStrictEqual(next.conditionalVisibilities, [
-                {parameterName: 'EstateComparisonPage', comparison: 'isEqualTo', value: `${page}`},
-                {parameterName: 'EstateComparisonHasNextPage', comparison: 'isEqualTo', value: 'yes'}
-            ]);
-            assert.deepStrictEqual(next.content.links.map(link => link.linkLabel), ['Next >']);
+            assert.ok(info.query.includes(`DetailView == "${view}"`));
+            assert.ok(info.query.includes(`microsoft.security/${type}`));
         }
     });
 
-    it('only links forward when the browse query has records beyond the current page and within its cap', function () {
+    it('shows navigation only for multiple pages and slices each matching result set using the shared limit', function () {
         const items = loadWorkbookItems();
-        for (const [prefix, tableName = prefix] of [
+        const parameters = [...items.values()].flatMap(item => item.content?.parameters || []);
+        const comparison = 'estate_company_comparison';
+        for (const [prefix, tables = [prefix]] of [
             ['estate_manager_priorities'],
-            ['estate_company_path_details', 'estate_company_path_name_details'],
+            ['estate_company_path_details', ['estate_company_path_name_details']],
             ['estate_company_current_alerts'],
-            ['estate_company_comparison_score_recommendation_browse', 'estate_company_comparison_score_recommendations'],
+            [`${comparison}_browse`, ['high_alerts', 'critical_alerts', 'active_alerts', 'recommendations',
+                'paths', 'standards', 'score_controls'].map(table => `${comparison}_${table}`)],
+            [`${comparison}_score_recommendation_browse`, [`${comparison}_score_recommendations`]],
+            ['estate_company_recurring_priorities_browse', ['estate_company_recurring_priorities']],
             ['estate_company_priorities'],
             ['estate_company_current_incidents'],
             ['estate_alert_inventory'],
             ['all_recommendations'],
             ['detailed_findings'],
-            ['findings_vulnerability', 'findings_vulnerability_cve_queue'],
+            ['findings_vulnerability', ['findings_vulnerability_cve_queue']],
             ['estate_resource_search_results']
         ]) {
-            const table = items.get(tableName).content;
-            const first = items.get(`${prefix}_page_1`);
-            const pageParameter = first.conditionalVisibility.parameterName;
-            const pageSize = table.gridSettings.rowLimit;
-            const [, rows, cap] = table.query.match(/^([\s\S]*?)\n\s*\| order by [^\n]+\n\| take (100|250)\n/);
-            const probe = items.get(`${prefix}_next_page_parameter`).content.parameters[0];
-            const next = items.get(`${prefix}_next_page`);
-            const page = `toint("{${pageParameter}:escape}")`;
-
-            assert.deepStrictEqual(probe.crossComponentResources, table.crossComponentResources, tableName);
-            assert.strictEqual(probe.queryType, table.queryType, tableName);
-            assert.deepStrictEqual(probe.timeContext, table.timeContext, tableName);
-            assert.ok(probe.query.startsWith(`${rows.replace(/^let Page = [^\n]+;\n/, '')}\n| take ${cap}\n`), tableName);
-            assert.ok(probe.query.endsWith(
-                `| project NextPage = iff(MatchingRecords > ${page} * ${pageSize}, tostring(${page} + 1), "")`), tableName);
-            assert.strictEqual(probe.value, '');
-            assert.deepStrictEqual(next.conditionalVisibility, {
-                parameterName: probe.name, comparison: 'isNotEqualTo', value: ''
-            });
-            const [link] = next.content.links;
-            assert.strictEqual(link.linkLabel, 'Next >');
-            if (link.cellValue === `${pageParameter}Cursor`) {
-                assert.deepStrictEqual(JSON.parse(link.subTarget), {
-                    page: `{${probe.name}}`, context: `{${pageParameter}Context}`
+            const infoItem = items.get(prefix === `${comparison}_browse` ? `${prefix}_paging` : `${prefix}_page_info`);
+            const [info, mode] = infoItem.content.parameters.slice(-2);
+            const page = info.name.replace(/Info$/, '');
+            const pageNumber = `toint("{${info.name}:$.current}")`;
+            const count = '| take {EstateBrowseLimit}\n| summarize MatchingRecords = count()';
+            const context = parameters.find(p => p.name === `${page}Context`);
+            const resolver = parameters.find(p => p.name === page).criteriaData.map(rule => rule.criteriaContext);
+            assert.match(context.criteriaData[0].criteriaContext.resultVal, /\{subscriptions:base64\}.*\.\{EstateBrowseLimit\}$/);
+            assert.ok(resolver.some(rule => rule.leftOperand === `${page}SavedContext` && rule.operator === '==' &&
+                rule.rightVal === `${page}Context` && rule.resultVal === `{${page}Cursor:$.page}`));
+            assert.strictEqual(resolver.at(-1).resultVal, '1');
+            assert.strictEqual(mode.criteriaData[0].criteriaContext.resultVal, `{${info.name}:$.mode}`);
+            assert.ok(info.query.includes(`${count}\n| extend PageCount = max_of(1, toint((MatchingRecords + 24) / 25))`), prefix);
+            assert.match(info.query, /CurrentPage = min_of\(PageCount, max_of\(1, RequestedPage\)\)/);
+            assert.match(info.query, /"label", strcat\("Page ", CurrentPage, " of ", PageCount\)/);
+            assert.match(info.query, /case\(PageCount == 1, "single", CurrentPage == 1, "first", CurrentPage == PageCount, "last", "middle"\)/);
+            assert.match(info.query, /label = "Browse page", selected = true$/);
+            for (const [state, expected] of [
+                ['first', ['label', 'Next >']],
+                ['middle', ['First page', '< Previous', 'label', 'Next >']],
+                ['last', ['First page', '< Previous', 'label']]
+            ]) {
+                const step = items.get(`${prefix}_pager_${state}`);
+                assert.deepStrictEqual(step.conditionalVisibility, {
+                    parameterName: mode.name, comparison: 'isEqualTo', value: state
                 });
-            } else {
-                assert.strictEqual(link.cellValue, pageParameter);
-                assert.strictEqual(link.subTarget, `{${probe.name}}`);
+                const label = `{${info.name}:$.label}`;
+                assert.deepStrictEqual(step.content.links.map(link => link.linkLabel === label ? 'label' : link.linkLabel), expected);
+                for (const link of step.content.links) {
+                    assert.strictEqual(link.cellValue, `${page}Cursor`);
+                    const target = {'Next >': 'next', '< Previous': 'previous', [label]: state === 'first' ? null : 'current'}[link.linkLabel];
+                    assert.deepStrictEqual(JSON.parse(link.subTarget), target ? {
+                        page: `{${info.name}:$.${target}}`, context: `{${page}Context}`
+                    } : {});
+                }
             }
-            for (let n = 1; n <= Number(cap) / pageSize; n++) {
-                assert.ok(items.get(`${prefix}_page_${n}`).content.links.every(link => link.linkLabel !== 'Next >'),
-                    `${prefix} page ${n}`);
+            assert.ok(!items.has(`${prefix}_pager_single`) && !items.has(`${prefix}_page_1`), prefix);
+            for (const tableName of tables) {
+                const table = items.get(tableName).content;
+                assert.deepStrictEqual(info.crossComponentResources, table.crossComponentResources, tableName);
+                assert.strictEqual(info.queryType, table.queryType, tableName);
+                assert.deepStrictEqual(info.timeContext, table.timeContext, tableName);
+                assert.strictEqual(table.gridSettings.rowLimit, 25, tableName);
+                const [, rows] = table.query.match(/^([\s\S]*?)\n\s*\| order by [^\n]+\n\| take \{EstateBrowseLimit\}\n/);
+                if (prefix !== `${comparison}_browse` && prefix !== 'estate_company_recurring_priorities_browse') {
+                    assert.ok(info.query.startsWith(`${rows.replace(/^let Page = [^\n]+;\n/, '')}\n${count}`), tableName);
+                }
+                if (tableName === 'estate_company_current_incidents') {
+                    assert.ok(table.query.startsWith(`let Page = ${pageNumber};\n`));
+                    assert.match(table.query, /RowIndex >= \(Page - 1\) \* 25 and RowIndex < Page \* 25/);
+                } else {
+                    assert.ok(table.query.includes(`RowIndex >= (${pageNumber} - 1) * 25`), tableName);
+                    assert.ok(table.query.includes(`RowIndex < ${pageNumber} * 25`), tableName);
+                    assert.match(table.query, /make_list\(pack\([\s\S]*?\), 500\)\n\| mv-expand with_itemindex=RowIndex [^\n]+ limit 500/, tableName);
+                }
             }
         }
     });
 
-    it('pages recurring priority groups above the ranking and not by individual assessment count', function () {
+    it('computes recurring recommendation pages from distinct groups using the selected sort and scope', function () {
         const items = loadWorkbookItems();
         const name = 'estate_company_recurring_priorities';
         const prefix = `${name}_browse`;
         const actions = items.get('estate_company_actions').content.items.map(item => item.name);
         const table = items.get(name).content;
-        const [sort, context, savedContext, page] = items.get(`${prefix}_paging`).content.parameters;
-        const [probe] = items.get(`${prefix}_next_page_parameter`).content.parameters;
-        const next = items.get(`${prefix}_next_page`);
-        const pageNumber = `toint("{${page.name}:escape}")`;
+        const [sort, context] = items.get(`${prefix}_paging`).content.parameters;
+        const [probe] = items.get(`${prefix}_page_info`).content.parameters;
 
         assert.strictEqual(context.criteriaData[0].criteriaContext.resultVal,
-            `{subscriptions:base64}.{EstateActiveReviewSubscription:base64}.{${sort.name}}`);
-        assert.strictEqual(savedContext.criteriaData[0].criteriaContext.resultVal, '{EstateRecurringPriorityPageCursor:$.context}');
-        assert.strictEqual(page.criteriaData[1].criteriaContext.rightVal, context.name);
-        assert.strictEqual(page.criteriaData.at(-1).criteriaContext.resultVal, '1');
-        assert.strictEqual(table.gridSettings.rowLimit, 25);
-        assert.match(table.query, /\| order by CriticalRecords desc, HighRecords desc, TotalUnhealthyRecords desc, AssessmentKey asc\n\| take 100\n/);
-        assert.ok(table.query.includes(`| where RowIndex >= (${pageNumber} - 1) * 25 and RowIndex < ${pageNumber} * 25\n| order by RowIndex asc`));
-        assert.deepStrictEqual(probe.crossComponentResources, table.crossComponentResources);
-        assert.strictEqual(probe.queryType, table.queryType);
+            `{subscriptions:base64}.{EstateActiveReviewSubscription:base64}.{${sort.name}}.{EstateBrowseLimit}`);
+        assert.match(table.query, /\| order by CriticalRecords desc, HighRecords desc, TotalUnhealthyRecords desc, AssessmentKey asc\n\| take \{EstateBrowseLimit\}\n/);
         assert.deepStrictEqual(probe.query.match(/^\| where .+$/gm).slice(0, 3), table.query.match(/^\| where .+$/gm).slice(0, 3));
         assert.strictEqual(probe.query.match(/\| extend PriorityRank = [^\n]+\n[^\n]+/)[0], table.query.match(/\| extend PriorityRank = [^\n]+\n[^\n]+/)[0]);
-        assert.ok(probe.query.endsWith([
-            '| where PriorityRank >= 3',
-            '| distinct AssessmentKey = tolower(name)',
-            '| take 100',
-            '| summarize MatchingGroups = count()',
-            `| project NextPage = iff(MatchingGroups > ${pageNumber} * 25, tostring(${pageNumber} + 1), "")`
-        ].join('\n')));
-        assert.deepStrictEqual(next.conditionalVisibility, {
-            parameterName: probe.name, comparison: 'isNotEqualTo', value: ''
-        });
-        const [link] = next.content.links;
-        assert.strictEqual(link.linkLabel, 'Next >');
-        assert.strictEqual(link.cellValue, 'EstateRecurringPriorityPageCursor');
-        assert.deepStrictEqual(JSON.parse(link.subTarget), {page: `{${probe.name}}`, context: `{${context.name}}`});
-        assert.deepStrictEqual(actions.slice(actions.indexOf(`${prefix}_page_1`), actions.indexOf(name)), [
-            ...[1, 2, 3, 4].map(number => `${prefix}_page_${number}`), next.name
-        ]);
-        for (let number = 2; number <= 4; number++) {
-            const previous = items.get(`${prefix}_page_${number}`).content.links.find(link => link.linkLabel === '< Previous');
-            assert.strictEqual(previous.cellValue, 'EstateRecurringPriorityPageCursor');
-            assert.deepStrictEqual(JSON.parse(previous.subTarget), number === 2 ? {} : {
-                page: String(number - 1), context: `{${context.name}}`
-            });
-        }
+        assert.match(probe.query, /\| where PriorityRank >= 3\n\| distinct AssessmentKey = tolower\(name\)\n\| take \{EstateBrowseLimit\}\n\| summarize MatchingRecords = count\(\)/);
+        assert.deepStrictEqual(actions.slice(actions.indexOf(name) - 3, actions.indexOf(name)),
+            ['first', 'middle', 'last'].map(state => `${prefix}_pager_${state}`));
     });
 
     it('sorts the same recurring priority groups before slicing them into pages', function () {
@@ -706,7 +652,7 @@ describe('Defender estate overview', function () {
         const name = 'estate_company_recurring_priorities';
         const [sort] = items.get(`${name}_browse_paging`).content.parameters;
         const {query} = items.get(name).content;
-        const [, globalSort] = query.match(/\| take 100\n([\s\S]+?)\n\| summarize PageRows = make_list/);
+        const [, globalSort] = query.match(/\| take \{EstateBrowseLimit\}\n([\s\S]+?)\n\| summarize PageRows = make_list/);
         const options = JSON.parse(sort.jsonData);
         assert.strictEqual(options.find(option => option.selected).value, sort.value);
         assert.strictEqual(sort.value, 'priority');
@@ -726,7 +672,29 @@ describe('Defender estate overview', function () {
         assert.match(query, /\| summarize Recommendation = max\(Recommendation\)/);
     });
 
-    it('clears executive detail selections and browse cursors on local and workbook resets', function () {
+    it('offers the same paged table limit in Diagnostics for both technical profiles', function () {
+        const items = loadWorkbookItems();
+        const limit = items.get('wkbk_main_param').content.parameters.find(p => p.name === 'EstateBrowseLimit');
+        assert.strictEqual(limit.value, '100');
+        assert.strictEqual(limit.isGlobal, true);
+        for (const [view, parameter] of [
+            ['estate_diagnostics_views', 'EstateDiagnosticsView'],
+            ['estate_manager_diagnostics_views', 'EstateManagerDiagnosticsView']
+        ]) {
+            assert.ok(items.get(view).content.links.some(link => link.cellValue === parameter &&
+                link.linkLabel === 'Workbook settings' && link.subTarget === 'settings'));
+        }
+        const settings = items.get('estate_browse_settings_limit');
+        assert.deepStrictEqual(settings.conditionalVisibility, {
+            parameterName: 'EstateActiveDiagnosticsView', comparison: 'isEqualTo', value: 'settings'
+        });
+        assert.deepStrictEqual(settings.content.links.map(link => [link.cellValue, link.subTarget]),
+            ['100', '250', '500'].map(value => [limit.name, value]));
+        assert.match(items.get('findings_completeness').content.query,
+            /Recommendations > \{EstateBrowseLimit\}.*\n.*\n.*DetailedFindings > \{EstateBrowseLimit\}/);
+    });
+
+    it('clears browse cursors on both reset actions but restores the limit only on workbook reset', function () {
         const items = loadWorkbookItems();
         for (const name of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate',
             'estate_reset_workbook', 'estate_reset_workbook_alternate']) {
@@ -738,11 +706,20 @@ describe('Defender estate overview', function () {
                 EstateComparisonPageCursor: '{}',
                 EstateComparisonScoreRecommendationPageCursor: '{}',
                 EstateRecurringPriorityPageCursor: '{}',
-                EstateRecurringPrioritySort: 'priority'
+                EstateRecurringPrioritySort: 'priority',
+                EstateCurrentDetectionPageCursor: '{}',
+                EstateCompanyPriorityPageCursor: '{}',
+                EstateManagerPriorityPageCursor: '{}',
+                EstateResourceSearchPageCursor: '{}',
+                ...(name.startsWith('estate_reset_workbook') ? {EstateBrowseLimit: '100'} : {})
             })) {
                 assert.strictEqual(row[parameter], value, `${name}: ${parameter}`);
                 assert.ok(reset.exportedParameters.slice(0, -1).some(p => p.fieldName === parameter &&
                     p.parameterName === parameter && p.defaultValue === value), `${name}: ${parameter}`);
+            }
+            if (name.startsWith('estate_reset_all_local_filters')) {
+                assert.ok(!Object.hasOwn(row, 'EstateBrowseLimit'));
+                assert.ok(!reset.exportedParameters.some(p => p.parameterName === 'EstateBrowseLimit'));
             }
         }
     });
