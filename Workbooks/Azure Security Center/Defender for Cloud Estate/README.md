@@ -15,7 +15,7 @@ The profile selector changes navigation and query eligibility, not access or sub
 
 ## Scope and use
 
-In **Diagnostics → Workbook settings**, **Rows per page** defaults to 25; choose 10, 50, or 100 to adjust it. The separate **Paged table limit** defaults to 100 total rows per table and can be raised to 250 or 500. Navigation is hidden when the results fit on one page. Otherwise the pager shows the actual page count, with **Next** only when another page exists. Neither setting changes fixed detail previews, charts, or totals. The grid's search box filters only the current page and does not change the pager.
+Open **Workbook settings** next to **Diagnostics** in Security Hunter or Security Manager. **Rows per page** defaults to 25; choose 10, 50, or 100 to adjust it. The separate **Paged table limit** defaults to 100 total rows per table and can be raised to 250 or 500. Navigation is hidden when the results fit on one page. Otherwise the pager shows the actual page count, with **Next** only when another page exists. Neither setting changes fixed detail previews, charts, or totals. The grid's search box filters only the current page and does not change the pager.
 
 The workbook starts with the subscriptions available in the Azure portal’s current scope. Review **Subscriptions** before interpreting results. Azure Lighthouse subscriptions may be available when delegated and exposed in the portal; select the intended subscriptions explicitly. The workbook does not switch directories, create delegations, grant access, or guarantee single-tenant scope when **All** includes delegated subscriptions.
 
@@ -120,7 +120,7 @@ The Executive what-if and Application groups panels rendered without query error
 
 ### v0.03 — Recommendation browsing and compliance reporting
 
-- Browse recurring high-priority recommendation groups with an adjustable page size and table limit in **Diagnostics → Workbook settings** (25 per page, 100 total by default). **Sort all pages** reorders the full list by name or count; **Next** appears only when more results are available within the table's limit.
+- Browse recurring high-priority recommendation groups with an adjustable page size and table limit in **Workbook settings** (25 per page, 100 total by default). **Sort all pages** reorders the full list by name or count; **Next** appears only when more results are available within the table's limit.
 - Combines regulatory compliance and reporting coverage in **Compliance & reporting**. Reporting tiles show which subscriptions returned data, not which passed. **Provider plans** groups coverage by provider and workload.
 - Adds investigation links for reported recommendations and attack paths. **Path records** stays empty until you select a path group.
 - Separates **Reset all local filters**, which preserves subscription, workspace, and trend scope, from **Reset workbook (includes scope)**, which also restores scope defaults.

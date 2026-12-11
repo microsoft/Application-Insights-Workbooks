@@ -675,12 +675,23 @@ describe('Defender estate overview', function () {
 
     it('offers independent settings for the total row limit and page size in both technical profiles', function () {
         const items = loadWorkbookItems();
-        for (const [view, parameter] of [
-            ['estate_diagnostics_views', 'EstateDiagnosticsView'],
-            ['estate_manager_diagnostics_views', 'EstateManagerDiagnosticsView']
+        const diagnostics = items.get('estate_diagnostics_workspace');
+        const settings = items.get('estate_workbook_settings_workspace');
+        assert.deepStrictEqual(settings.conditionalVisibility, {
+            parameterName: 'EstateActiveWorkspace', comparison: 'isEqualTo', value: 'settings'
+        });
+        for (const [workspace, view, parameter] of [
+            ['estate_workspaces', 'estate_diagnostics_views', 'EstateHunterWorkspace'],
+            ['estate_manager_workspaces', 'estate_manager_diagnostics_views', 'EstateManagerWorkspace']
         ]) {
-            assert.ok(items.get(view).content.links.some(link => link.cellValue === parameter &&
-                link.linkLabel === 'Workbook settings' && link.subTarget === 'settings'));
+            const links = items.get(workspace).content.links;
+            const index = links.findIndex(link => link.subTarget === 'diagnostics');
+            assert.ok(index >= 0);
+            assert.deepStrictEqual(links.slice(index, index + 2).map(link => [link.cellValue, link.subTarget, link.linkLabel]), [
+                [parameter, 'diagnostics', 'Diagnostics'],
+                [parameter, 'settings', 'Workbook settings']
+            ]);
+            assert.ok(!items.get(view).content.links.some(link => link.subTarget === 'settings'));
         }
         for (const [name, setting, defaultValue, choices] of [
             ['EstateBrowseLimit', 'limit', '100', ['100', '250', '500']],
@@ -690,9 +701,9 @@ describe('Defender estate overview', function () {
             assert.strictEqual(parameter.value, defaultValue);
             assert.strictEqual(parameter.isGlobal, true);
             const control = items.get(`estate_browse_settings_${setting}`);
-            assert.deepStrictEqual(control.conditionalVisibility, {
-                parameterName: 'EstateActiveDiagnosticsView', comparison: 'isEqualTo', value: 'settings'
-            });
+            assert.ok(settings.content.items.includes(control));
+            assert.ok(!diagnostics.content.items.includes(control));
+            assert.strictEqual(control.conditionalVisibility, undefined);
             assert.deepStrictEqual(control.content.links.map(link => [link.cellValue, link.subTarget]),
                 choices.map(value => [parameter.name, value]));
         }
