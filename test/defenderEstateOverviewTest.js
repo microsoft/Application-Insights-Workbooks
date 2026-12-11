@@ -750,6 +750,26 @@ describe('Defender estate overview', function () {
         assert.strictEqual(controls.find(item => item.name === 'estate_ai_field_guide_intro').conditionalVisibility.parameterName, 'ShowAiPrompts');
     });
 
+    it('loads the global scope pickers from Settings before the reporting pages', function () {
+        const { items } = loadWorkbook();
+        const index = items.findIndex(item => item.name === 'estate_workbook_settings_workspace');
+        const settings = items[index];
+        assert.strictEqual(settings.content.loadType, 'always');
+        assert.ok(index < items.findIndex(item => item.name === 'estate_executive_workspace'));
+        const scope = settings.content.items.find(item => item.name === 'estate_settings_scope');
+        const [subscriptions, workspaces, ready] = scope.content.parameters;
+        assert.deepStrictEqual(scope.content.parameters.map(p => p.name),
+            ['subscriptions', 'EstateLogAnalyticsWorkspaces', 'EstateIncidentScopeReady']);
+        assert.ok(scope.content.parameters.every(p => p.isGlobal));
+        assert.deepStrictEqual(subscriptions.value, ['value::all']);
+        assert.deepStrictEqual(workspaces.crossComponentResources, ['{subscriptions}']);
+        assert.strictEqual(workspaces.typeSettings.showDefault, false);
+        assert.deepStrictEqual(ready.criteriaData.filter(({ criteriaContext }) => criteriaContext.operator === 'is Empty')
+            .map(({ criteriaContext }) => criteriaContext.leftOperand), [subscriptions.name, workspaces.name]);
+        assert.ok(!items.flatMap(item => item.content?.parameters || [])
+            .some(p => scope.content.parameters.some(scopeParameter => scopeParameter.name === p.name)));
+    });
+
     it('shows the current value of every Settings control even with the field guide off', function () {
         const items = loadWorkbookItems();
         const settings = items.get('estate_workbook_settings_workspace');
@@ -757,6 +777,7 @@ describe('Defender estate overview', function () {
         assert.strictEqual(verification.conditionalVisibility, undefined);
         const rows = verification.content.json.split('\n').filter(line => /\{[^}]+\}/.test(line));
         assert.deepStrictEqual(rows.map(row => row.match(/\{([^}]+)\}/)[1]), [
+            'subscriptions:label', 'EstateLogAnalyticsWorkspaces:label',
             'EstateProfileLabel', 'ShowAdditionalInformation', 'ShowAiPrompts', 'EstateAlertTrendRange:label',
             'EstateBrowseLimit', 'EstateBrowsePageSize', 'ShowChangelog'
         ]);

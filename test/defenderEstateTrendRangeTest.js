@@ -23,11 +23,9 @@ describe('Defender estate global trend range', function () {
     it('declares one global selector before the reset actions and trends', function () {
         const parameters = workbook.items.find(item => item.name === 'wkbk_main_param').content.parameters;
         const range = parameters.find(parameter => parameter.name === 'EstateAlertTrendRange');
-        const workspaces = parameters.find(parameter => parameter.name === 'EstateLogAnalyticsWorkspaces');
         assert.strictEqual(range.isGlobal, true);
         assert.strictEqual(range.value, '7d');
         assert.strictEqual(range.typeSettings.showDefault, false);
-        assert.strictEqual(workspaces.typeSettings.showDefault, false);
         assert.deepStrictEqual(JSON.parse(range.jsonData).map(option => option.value),
             ['7d', '14d', '30d', '3mo', '6mo']);
         const order = [...items.keys()];
