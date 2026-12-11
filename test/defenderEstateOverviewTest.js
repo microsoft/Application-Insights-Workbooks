@@ -789,15 +789,22 @@ describe('Defender estate overview', function () {
     it('shows the current value of every Settings control even with the field guide off', function () {
         const items = loadWorkbookItems();
         const settings = items.get('estate_workbook_settings_workspace');
-        const verification = settings.content.items.find(item => item.name === 'estate_settings_verification');
-        assert.strictEqual(verification.conditionalVisibility, undefined);
-        const rows = verification.content.json.split('\n').filter(line => /\{[^}]+\}/.test(line));
-        assert.deepStrictEqual(rows.map(row => row.match(/\{([^}]+)\}/)[1]), [
-            'subscriptions:label', 'EstateLogAnalyticsWorkspaces:label',
+        const controls = new Map(settings.content.items.map((item, index) => [item.name, { item, index }]));
+        const settingsVerification = controls.get('estate_settings_verification');
+        const scopeVerification = controls.get('estate_settings_scope_verification');
+        assert.ok(settingsVerification.index < controls.get('estate_settings_scope_heading').index);
+        assert.ok(scopeVerification.index > controls.get('estate_settings_scope').index);
+        const verifiedParameters = ({ item }) => {
+            assert.strictEqual(item.conditionalVisibility, undefined);
+            const rows = item.content.json.split('\n').filter(line => /\{[^}]+\}/.test(line));
+            assert.ok(rows.every(row => row.split('|')[3].trim().length > 0));
+            return rows.map(row => row.match(/\{([^}]+)\}/)[1]);
+        };
+        assert.deepStrictEqual(verifiedParameters(settingsVerification), [
             'EstateProfileLabel', 'ShowAdditionalInformation', 'ShowAiPrompts', 'EstateAlertTrendRange:label',
             'EstateBrowseLimit', 'EstateBrowsePageSize', 'ShowChangelog'
         ]);
-        assert.ok(rows.every(row => row.split('|')[3].trim().length > 0));
+        assert.deepStrictEqual(verifiedParameters(scopeVerification), ['subscriptions:label', 'EstateLogAnalyticsWorkspaces:label']);
 
         const profile = items.get('wkbk_main_param').content.parameters.find(p => p.name === 'EstateProfileLabel');
         const profileLabels = new Map(profile.criteriaData.map(({ criteriaContext }) => [
