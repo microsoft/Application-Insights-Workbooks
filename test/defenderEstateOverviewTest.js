@@ -710,6 +710,33 @@ describe('Defender estate overview', function () {
             /Recommendations > \{EstateBrowseLimit\}.*\n.*\n.*DetailedFindings > \{EstateBrowseLimit\}/);
     });
 
+    it('shows a matching workbook header for each selectable profile', function () {
+        const { items } = loadWorkbook();
+        const settingsItems = loadWorkbookItems();
+        const choices = settingsItems.get('estate_profile_choices').content.links;
+        const headers = items.filter(item => item.name.startsWith('estate_header_'));
+        const profileDefinition = items.findIndex(item =>
+            item.content?.parameters?.some(parameter => parameter.name === 'EstateProfile'));
+        const firstNavigation = items.findIndex(item => item.name === 'estate_workspaces');
+        assert.strictEqual(headers.length, choices.length);
+        const subtitles = new Set();
+        for (const { subTarget: profile, linkLabel } of choices) {
+            const matches = headers.filter(header => header.conditionalVisibility.value === profile);
+            assert.strictEqual(matches.length, 1, profile);
+            const [header] = matches;
+            assert.deepStrictEqual(header.conditionalVisibility, {
+                parameterName: 'EstateProfile', comparison: 'isEqualTo', value: profile
+            });
+            assert.ok(items.indexOf(header) > profileDefinition && items.indexOf(header) < firstNavigation, profile);
+            const [title, subtitle] = header.content.json.split('\n\n');
+            assert.match(title, /^# <img src="[^"]+\/profile-[a-z-]+\.png"[^>]*> Defender for Cloud Estate$/);
+            assert.ok(title.includes(`/profile-${linkLabel.toLowerCase().replace(/ /g, '-')}.png`), profile);
+            assert.ok(subtitle.startsWith(`**${linkLabel}:** `), profile);
+            subtitles.add(subtitle.slice(linkLabel.length + 6));
+        }
+        assert.strictEqual(subtitles.size, choices.length);
+    });
+
     it('sets the profile and explains each control in Settings, including in Executive', function () {
         const topLevel = new Map(loadWorkbook().items.map(item => [item.name, item]));
         const settings = topLevel.get('estate_workbook_settings_workspace');

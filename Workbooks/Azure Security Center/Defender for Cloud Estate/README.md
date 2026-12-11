@@ -11,7 +11,7 @@ The workbook uses original artwork for this project. The Ninja Cat mascot and pr
 - **Executive** — Executive overview, action priorities, incident evidence, assurance, Zero Trust summary, and vulnerability exposure.
 - **Executive application portfolio** — BISO engagement guidance, application groups based on an Azure resource tag, and a posture what-if for configuration and vulnerability remediation assumptions.
 
-The profile selector changes navigation and query eligibility, not access or subscription scope. The workbook is a current reported-data view, not a complete inventory, independent audit, or business-impact assessment. Missing or inaccessible evidence must not be interpreted as healthy.
+The workbook header shows the selected profile's Ninja Cat badge and subtitle. The profile selector changes navigation and query eligibility, not access or subscription scope. The workbook is a current reported-data view, not a complete inventory, independent audit, or business-impact assessment. Missing or inaccessible evidence must not be interpreted as healthy.
 
 ## Scope and use
 
