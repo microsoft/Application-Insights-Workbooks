@@ -168,12 +168,13 @@ In an earlier test-tenant run, the Executive what-if and Application groups pane
 
 ## <img src="./Images/ninja-cat-changelog.png" alt="" width="24" height="24" /> Changelog
 
-### Unreleased
+### v0.04 — Profile-aware experience and configurable Settings
 
-- Personalizes the workbook header with the selected profile's badge and subtitle.
-- Brings subscription and workspace scope, profile, trend range, paging, field tips, AI prompts, changelog, and workbook reset into **Settings**. **Verify settings** summarizes current choices.
-- Adds page-specific reset actions, a full workbook reset, and configurable pagination; recurring recommendation groups can be sorted across pages.
-- Adds Ninja Cat badges for the field guide, AI prompts, and changelog.
+- Adds distinct Security Hunter, Security Manager, and Executive header badges and concise profile-specific subtitles.
+- Brings subscription and Log Analytics workspace scope into **Settings**; workspace scope defaults to **All** within the selected subscriptions, with up to 100 workspaces listed.
+- Adds **Verify settings** with current values and practical checks, plus Ninja Cat field-guide, AI-prompt, and changelog artwork.
+- Adds a global trend-range selector and configurable paging: 100, 250, or 500 rows per table and 10, 25, 50, or 100 rows per page.
+- Adds **Reset page filters** for the active page and **Reset workbook** for restoring workbook-wide defaults, including scope, filters, profile, selections, and settings.
 
 The entries below describe behavior at the time of each release; current controls are documented under [Settings and scope](#settings-and-scope).
 
