@@ -23,7 +23,7 @@ The workbook starts with the subscriptions available in the Azure portal’s cur
 
 Secure Score uses the global **Subscriptions** picker for subscription scores, controls, and exported history. The subscription scorecard summarizes reporting coverage, subscriptions without a valid score, and the observed weighted score in three tiles above the per-subscription detail table. Choosing a Log Analytics export workspace does not change the subscription scope.
 
-Set **Subscriptions** and **Log Analytics workspaces** in **Settings → Scope**. These selections apply across the workbook; review the workspace selection after changing subscriptions.
+Set **Subscriptions** and **Log Analytics workspaces** in **Settings → Scope**. Workspaces default to **All** in the current subscription scope (up to 100 listed workspaces). Choose individual workspaces to narrow the scope or clear the selection for none. Review the workspace selection after changing subscriptions.
 
 Change the **Global trend time range** using the tabs in **Settings → History**. It controls Defender alert activity, Secure Score daily and control history, weekly compliance history, and Log Analytics workspace usage. It defaults to 7 days; choose 7, 14 or 30 UTC dates including today, or 3 or 6 calendar months through today. Longer ranges require retained source data. The first compliance week may be partial. Current-state tables, 7/30-day score comparisons, incident cohorts and explicitly fixed diagnostic windows remain independent.
 

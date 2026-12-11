@@ -770,6 +770,22 @@ describe('Defender estate overview', function () {
             .some(p => scope.content.parameters.some(scopeParameter => scopeParameter.name === p.name)));
     });
 
+    it('starts and resets workspace scope to All rather than selecting individual query results', function () {
+        const items = loadWorkbookItems();
+        const workspaces = items.get('estate_settings_scope').content.parameters.find(
+            parameter => parameter.name === 'EstateLogAnalyticsWorkspaces');
+        assert.deepStrictEqual(workspaces.value, ['value::all']);
+        assert.strictEqual(workspaces.defaultValue, 'value::all');
+        assert.ok(workspaces.typeSettings.additionalResourceOptions.includes(workspaces.defaultValue));
+        assert.doesNotMatch(workspaces.query, /\bselected\s*=/i);
+        for (const name of ['estate_reset_workbook', 'estate_reset_workbook_alternate']) {
+            const { content } = items.get(name);
+            const scopeExport = content.exportedParameters.find(parameter => parameter.parameterName === workspaces.name);
+            const [row] = JSON.parse(JSON.parse(content.query).content);
+            assert.strictEqual(row[scopeExport.fieldName], workspaces.defaultValue, name);
+        }
+    });
+
     it('shows the current value of every Settings control even with the field guide off', function () {
         const items = loadWorkbookItems();
         const settings = items.get('estate_workbook_settings_workspace');
