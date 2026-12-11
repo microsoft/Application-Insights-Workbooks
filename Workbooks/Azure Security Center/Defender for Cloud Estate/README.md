@@ -59,7 +59,7 @@ Open **Settings** immediately before **Diagnostics** in the technical profiles, 
 
 **All** subscriptions can include Azure Lighthouse delegations visible in the portal. The workbook does not switch directories, create delegations, grant access, or guarantee single-tenant scope. Review the workspace selection after changing subscriptions: previously selected workspaces can be retained or removed when the list refreshes. Clearing it disables log-backed incident panels.
 
-Longer trend ranges require retained source data; the first compliance week may be partial. Current-state views, fixed incident and diagnostic windows, and 7/30-day score comparisons remain independent. Paging settings do not change fixed detail previews, charts, or totals. Navigation appears when results span multiple pages; **Next** appears only when a later page exists. Grid search and column-header sorting apply only to the displayed page; where available, **Sort all pages** sorts the complete browsable result before paging.
+Longer trend ranges require retained source data; the first compliance week may be partial. Current-state views, fixed incident and diagnostic windows, and 7/30-day score comparisons remain independent. Paging settings do not change fixed detail previews, charts, or totals. A page readout and navigation buttons appear when results span multiple pages; **Next** appears only when a later page exists, and **First page** returns directly from any later page. Grid search and column-header sorting apply only to the displayed page; where available, **Sort all pages** sorts the complete browsable result before paging.
 
 **Reset page filters** clears the current page's filters, selections, and saved page position without changing global scope, profile, or settings. **Reset workbook** in Settings restores workbook defaults, including scope, filters, views, settings, and paging. Resetting scope to **All** can query every accessible subscription and workspace. Neither action clears browser-native grid search or column sorting.
 
@@ -164,9 +164,19 @@ The live review covered Overview, Security metrics, a cloud-patching metric's ov
 
 ## Validation and known limitations
 
-In an earlier test-tenant run, the Executive what-if and Application groups panels rendered without query errors. Changing the assumptions changed the estimate, and restoring them to 0% restored the baseline. Application groups returned **Unmapped** for that test scope; this is a scope-specific tag-mapping result, not evidence that the workbook-wide mapping is broken or complete. Recent Settings, scope, reset, and header changes have not been verified in the tenant. No tenant-specific counts or resource identifiers are published here.
+Test-tenant checks confirmed profile navigation and subtitles, Settings scope controls, workbook reset defaults, and the Alerts page reset. Follow-up checks of the v0.05 scope repair cleared the original subscription-binding errors in representative Hunter, Manager, and Executive views with **All** and an explicit subscription. The corrected Executive priority-count query ran successfully. The repaired Alerts pager showed page numbers, changed the displayed results, hid **Next** at the final page, and returned to the original results through **First page**. These targeted checks do not certify every query, workspace combination, or source-data total; validate those against the authoritative services in your environment.
+
+Incident validation remains limited: a workspace selected during isolation testing did not contain the `SecurityIncident` table. Choose workspaces that collect the required incident records and grant Logs access before validating incident totals or paging. A missing table or query failure is not evidence of zero incidents.
+
+In an earlier test-tenant run, the Executive what-if and Application groups panels rendered without query errors. Changing the assumptions changed the estimate, and restoring them to 0% restored the baseline. Application groups returned **Unmapped** for that test scope; this is a scope-specific tag-mapping result, not evidence that the workbook-wide mapping is broken or complete. No tenant-specific counts or resource identifiers are published here.
 
 ## <img src="./Images/ninja-cat-changelog.png" alt="" width="24" height="24" /> Changelog
+
+### v0.05 — Scope and paging reliability
+
+- Fixes shared subscription and workspace scope for reports outside Settings. The controls remain in **Settings → Scope**, above **Verify settings**, while their declarations use workbook-level scope.
+- Replaces paging tabs with navigation buttons and a separate page readout. **First page** no longer behaves as an already-selected tab, and page labels no longer show parameter placeholders.
+- Fixes the Executive recurring-priority page-count query by computing the normalized recommendation key before applying `distinct`.
 
 ### v0.04 — Profile-aware experience and configurable Settings
 

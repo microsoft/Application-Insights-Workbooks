@@ -586,20 +586,29 @@ describe('Defender estate overview', function () {
             assert.match(info.query, /"label", strcat\("Page ", CurrentPage, " of ", PageCount\)/);
             assert.match(info.query, /case\(PageCount == 1, "single", CurrentPage == 1, "first", CurrentPage == PageCount, "last", "middle"\)/);
             assert.match(info.query, /label = "Browse page", selected = true$/);
+            const summary = items.get(`${prefix}_page_summary`);
+            assert.strictEqual(summary.content.json, `**{${info.name}:$.label}**`);
+            assert.deepStrictEqual(summary.conditionalVisibility, {
+                parameterName: mode.name, comparison: 'isNotEqualTo', value: 'single'
+            });
+            const order = [...items.keys()];
+            assert.ok(order.indexOf(summary.name) > order.indexOf(infoItem.name),
+                'the page readout must follow its metadata declaration');
             for (const [state, expected] of [
-                ['first', ['label', 'Next >']],
-                ['middle', ['First page', '< Previous', 'label', 'Next >']],
-                ['last', ['First page', '< Previous', 'label']]
+                ['first', ['Next >']],
+                ['middle', ['First page', '< Previous', 'Next >']],
+                ['last', ['First page', '< Previous']]
             ]) {
                 const step = items.get(`${prefix}_pager_${state}`);
+                assert.ok(order.indexOf(summary.name) < order.indexOf(step.name));
                 assert.deepStrictEqual(step.conditionalVisibility, {
                     parameterName: mode.name, comparison: 'isEqualTo', value: state
                 });
-                const label = `{${info.name}:$.label}`;
-                assert.deepStrictEqual(step.content.links.map(link => link.linkLabel === label ? 'label' : link.linkLabel), expected);
+                assert.strictEqual(step.content.style, 'toolbar', 'pagination actions must not behave as selected tabs');
+                assert.deepStrictEqual(step.content.links.map(link => link.linkLabel), expected);
                 for (const link of step.content.links) {
                     assert.strictEqual(link.cellValue, `${page}Cursor`);
-                    const target = {'Next >': 'next', '< Previous': 'previous', [label]: state === 'first' ? null : 'current'}[link.linkLabel];
+                    const target = {'Next >': 'next', '< Previous': 'previous'}[link.linkLabel];
                     assert.deepStrictEqual(JSON.parse(link.subTarget), target ? {
                         page: `{${info.name}:$.${target}}`, context: `{${page}Context}`
                     } : {});
@@ -642,7 +651,7 @@ describe('Defender estate overview', function () {
         assert.match(table.query, /\| order by CriticalRecords desc, HighRecords desc, TotalUnhealthyRecords desc, AssessmentKey asc\n\| take \{EstateBrowseLimit\}\n/);
         assert.deepStrictEqual(probe.query.match(/^\| where .+$/gm).slice(0, 3), table.query.match(/^\| where .+$/gm).slice(0, 3));
         assert.strictEqual(probe.query.match(/\| extend PriorityRank = [^\n]+\n[^\n]+/)[0], table.query.match(/\| extend PriorityRank = [^\n]+\n[^\n]+/)[0]);
-        assert.match(probe.query, /\| where PriorityRank >= 3\n\| distinct AssessmentKey = tolower\(name\)\n\| take \{EstateBrowseLimit\}\n\| summarize MatchingRecords = count\(\)/);
+        assert.match(probe.query, /\| where PriorityRank >= 3\n\| extend AssessmentKey = tolower\(name\)\n\| distinct AssessmentKey\n\| take \{EstateBrowseLimit\}\n\| summarize MatchingRecords = count\(\)/);
         assert.deepStrictEqual(actions.slice(actions.indexOf(name) - 3, actions.indexOf(name)),
             ['first', 'middle', 'last'].map(state => `${prefix}_pager_${state}`));
     });
@@ -777,13 +786,28 @@ describe('Defender estate overview', function () {
         assert.strictEqual(controls.find(item => item.name === 'estate_ai_field_guide_intro').conditionalVisibility.parameterName, 'ShowAiPrompts');
     });
 
-    it('loads the global scope pickers from Settings before the reporting pages', function () {
+    it('declares shared scope at workbook level before consumers while displaying it only in Settings', function () {
         const { items } = loadWorkbook();
-        const index = items.findIndex(item => item.name === 'estate_workbook_settings_workspace');
-        const settings = items[index];
-        assert.strictEqual(settings.content.loadType, 'always');
-        assert.ok(index < items.findIndex(item => item.name === 'estate_executive_workspace'));
-        const scope = settings.content.items.find(item => item.name === 'estate_settings_scope');
+        const index = items.findIndex(item => item.name === 'estate_settings_scope');
+        assert.ok(index >= 0, 'group-local parameters cannot scope sibling reports');
+        const scope = items[index];
+        const settingsIndex = items.findIndex(item => item.name === 'estate_workbook_settings_workspace');
+        assert.ok(index < settingsIndex);
+        const visibility = {
+            parameterName: 'EstateActiveWorkspace',
+            comparison: 'isEqualTo',
+            value: 'settings'
+        };
+        for (const [offset, name] of [[-2, 'estate_workbook_settings_heading'], [-1, 'estate_settings_scope_heading'],
+            [0, 'estate_settings_scope'], [1, 'estate_workbook_settings_workspace']]) {
+            assert.strictEqual(items[index + offset].name, name);
+            assert.deepStrictEqual(items[index + offset].conditionalVisibility, visibility);
+        }
+        for (const [consumerIndex, item] of items.entries()) {
+            if (item === scope) continue;
+            assert.ok(consumerIndex > index || !/\{(?:subscriptions|EstateLogAnalyticsWorkspaces|EstateIncidentScopeReady)(?::[^}]*)?\}/
+                .test(JSON.stringify(item)), `${item.name}: shared scope must precede its consumers`);
+        }
         const [subscriptions, workspaces, ready] = scope.content.parameters;
         assert.deepStrictEqual(scope.content.parameters.map(p => p.name),
             ['subscriptions', 'EstateLogAnalyticsWorkspaces', 'EstateIncidentScopeReady']);
@@ -793,7 +817,7 @@ describe('Defender estate overview', function () {
         assert.strictEqual(workspaces.typeSettings.showDefault, false);
         assert.deepStrictEqual(ready.criteriaData.filter(({ criteriaContext }) => criteriaContext.operator === 'is Empty')
             .map(({ criteriaContext }) => criteriaContext.leftOperand), [subscriptions.name, workspaces.name]);
-        assert.ok(!items.flatMap(item => item.content?.parameters || [])
+        assert.ok(!items.filter(item => item !== scope).flatMap(item => item.content?.parameters || [])
             .some(p => scope.content.parameters.some(scopeParameter => scopeParameter.name === p.name)));
     });
 
@@ -818,7 +842,10 @@ describe('Defender estate overview', function () {
         const settings = items.get('estate_workbook_settings_workspace');
         const controls = settings.content.items;
         const verification = controls.find(item => item.name === 'estate_settings_verification');
-        assert.ok(controls.indexOf(verification) > controls.findIndex(item => item.name === 'estate_settings_scope'));
+        const topLevel = loadWorkbook().items;
+        assert.ok(topLevel.findIndex(item => item.name === 'estate_settings_scope') <
+            topLevel.findIndex(item => item.name === settings.name));
+        assert.ok(controls.indexOf(verification) > controls.findIndex(item => item.name === 'estate_settings_scope_tip'));
         assert.strictEqual(verification.conditionalVisibility, undefined);
         const rows = verification.content.json.split('\n').filter(line => /\{[^}]+\}/.test(line));
         assert.deepStrictEqual(rows.map(row => row.match(/\{([^}]+)\}/)[1]), [
