@@ -71,8 +71,8 @@ describe('Defender estate global trend range', function () {
             /EstateAlertTrendRange/);
     });
 
-    it('preserves the global range on local reset and restores it on workbook reset', function () {
-        for (const name of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate',
+    it('preserves the global range on page reset and restores it on workbook reset', function () {
+        for (const name of ['estate_score_controls_page_reset', 'estate_score_controls_page_reset_alternate',
             'estate_reset_workbook', 'estate_reset_workbook_alternate']) {
             const content = items.get(name).content;
             const exported = content.exportedParameters.find(p => p.parameterName === 'EstateAlertTrendRange');
@@ -87,14 +87,14 @@ describe('Defender estate global trend range', function () {
         }
     });
 
-    it('resets profile and presentation controls on both local reset steps', function () {
+    it('resets profile and presentation controls only on full workbook reset', function () {
         const defaults = {
             EstateProfile: 'hunter',
             ShowAdditionalInformation: 'On',
             ShowAiPrompts: 'On',
             ShowChangelog: 'Off'
         };
-        for (const name of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate']) {
+        for (const name of ['estate_reset_workbook', 'estate_reset_workbook_alternate']) {
             const content = items.get(name).content;
             const query = JSON.parse(content.query);
             const [row] = JSON.parse(query.content);
@@ -106,7 +106,7 @@ describe('Defender estate global trend range', function () {
             }
             assert.strictEqual(Object.keys(row).at(-1), 'NextAction', name);
             assert.strictEqual(content.exportedParameters.at(-1).parameterName,
-                'EstateLocalFilterResetAction', name);
+                'EstateMasterResetAction', name);
         }
     });
 

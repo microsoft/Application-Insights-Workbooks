@@ -154,8 +154,7 @@ describe('Defender estate overview', function () {
         assert.match(guide, /not interchangeable/);
         assert.match(items.get('estate_company_comparison_details_scope').content.json, /Critical alerts \(\{EstateComparisonRow:\$\.CriticalAlerts\}\)/);
         assert.match(items.get('estate_company_comparison_details_scope').content.json, /Unhealthy recommendations \(\{EstateComparisonRow:\$\.UnhealthyAssessments\}\)/);
-        for (const name of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate',
-            'estate_reset_workbook', 'estate_reset_workbook_alternate']) {
+        for (const name of ['estate_reset_workbook', 'estate_reset_workbook_alternate']) {
             const reset = items.get(name).content;
             const [row] = JSON.parse(JSON.parse(reset.query).content);
             assert.strictEqual(row.EstateComparisonScoreControl, '');
@@ -378,8 +377,7 @@ describe('Defender estate overview', function () {
         assert.match(rollup.query, /by subscriptionId, Platform, Connector, Organization, Project/);
         assert.match(rollup.query, /OtherOrUnknown/);
         assert.match(items.get('estate_devops_rollup_guide').content.json, /not inferred from names/);
-        for (const reset of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate',
-            'estate_reset_workbook', 'estate_reset_workbook_alternate']) {
+        for (const reset of ['estate_reset_workbook', 'estate_reset_workbook_alternate']) {
             const content = items.get(reset).content;
             const [row] = JSON.parse(JSON.parse(content.query).content);
             for (const key of ['EstateSelectedTechnique', 'EstateSelectedPriorityGroup', 'EstateSelectedPriorityAsset']) {
@@ -754,14 +752,14 @@ describe('Defender estate overview', function () {
 
     it('moves both full reset states into settings with an always-visible scope warning', function () {
         const topLevel = new Map(loadWorkbook().items.map(item => [item.name, item]));
-        assert.ok(topLevel.has('estate_reset_all_local_filters'));
-        assert.ok(topLevel.has('estate_reset_all_local_filters_alternate'));
+        assert.ok(!topLevel.has('estate_reset_all_local_filters'));
+        assert.ok(!topLevel.has('estate_reset_all_local_filters_alternate'));
         const controls = topLevel.get('estate_workbook_settings_workspace').content.items;
         const index = controls.findIndex(item => item.name === 'estate_settings_reset_tip');
         assert.ok(index >= 0);
         const tip = controls[index];
         assert.strictEqual(tip.conditionalVisibility, undefined);
-        assert.match(tip.content.json, /ninja-cat-field-tip\.png.*\*\*Subscriptions\*\* and \*\*Log Analytics workspaces\*\* to \*\*All\*\*/);
+        assert.match(tip.content.json, /ninja-cat-field-tip\.png.*Setting both scope pickers to \*\*All\*\*/);
 
         for (const [offset, name, next] of [[1, 'estate_reset_workbook', '1'], [2, 'estate_reset_workbook_alternate', '0']]) {
             assert.ok(!topLevel.has(name), name);
@@ -786,8 +784,7 @@ describe('Defender estate overview', function () {
 
     it('clears browse cursors on both reset actions but restores paging settings only on workbook reset', function () {
         const items = loadWorkbookItems();
-        for (const name of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate',
-            'estate_reset_workbook', 'estate_reset_workbook_alternate']) {
+        for (const name of ['estate_reset_workbook', 'estate_reset_workbook_alternate']) {
             const reset = items.get(name).content;
             const [row] = JSON.parse(JSON.parse(reset.query).content);
             for (const [parameter, value] of Object.entries({
@@ -807,12 +804,94 @@ describe('Defender estate overview', function () {
                 assert.ok(reset.exportedParameters.slice(0, -1).some(p => p.fieldName === parameter &&
                     p.parameterName === parameter && p.defaultValue === value), `${name}: ${parameter}`);
             }
-            if (name.startsWith('estate_reset_all_local_filters')) {
-                for (const parameter of ['EstateBrowseLimit', 'EstateBrowsePageSize']) {
-                    assert.ok(!Object.hasOwn(row, parameter));
-                    assert.ok(!reset.exportedParameters.some(p => p.parameterName === parameter));
+        }
+    });
+
+    it('resets filters and paging only on the active page, preserving global scope and settings', function () {
+        const items = loadWorkbookItems();
+        const cases = [
+            ['estate_manager_remediation', ['EstateManagerPrioritySearch', 'EstateManagerPrioritySelection', 'EstateManagerPriorityPageCursor']],
+            ['estate_company_actions', ['EstateRecurringPrioritySort', 'EstateCompanyPrioritySelection', 'EstateCompanyPriorityPageCursor', 'EstateRecurringPriorityPageCursor']],
+            ['estate_score_controls', ['EstateScoreControl']],
+            ['estate_attack_paths', ['Attack_Path', 'apId', 'SelectedAttackRisk', 'SelectedEntityType', 'AttackPathSearch', 'AttackPathInstanceSearch', 'AttackEntitySearch', 'SelectedAttackEntity', 'EstateCompanyPathName', 'EstateCompanyPathPageCursor']],
+            ['estate_connector_inventory', ['EstateConnectorProvider', 'EstateConnectorSearch']],
+            ['RegulatoryComplianceWorkloads', ['EstateComplianceStandard', 'EstateComplianceDetailScope', 'EstateComplianceWorkload', 'EstateComplianceWorkloadState', 'EstateComplianceWorkloadSubscription', 'EstateComplianceResourceSearch', 'EstateComplianceResourceScope']]
+        ];
+        for (const [page, expected] of cases) {
+            const group = items.get(page);
+            const actions = group.content.items.filter(item => item.name === `${page}_page_reset` ||
+                item.name === `${page}_page_reset_alternate`);
+            assert.strictEqual(actions.length, 2, page);
+            for (const action of actions) {
+                const [row] = JSON.parse(JSON.parse(action.content.query).content);
+                assert.strictEqual(row.Action, 'Reset page filters');
+                for (const name of expected) assert.ok(Object.hasOwn(row, name), `${page}: ${name}`);
+                for (const name of ['subscriptions', 'EstateLogAnalyticsWorkspaces', 'EstateAlertTrendRange',
+                    'EstateProfile', 'EstateBrowseLimit', 'EstateBrowsePageSize']) {
+                    assert.ok(!Object.hasOwn(row, name), `${page} must preserve ${name}`);
+                    assert.ok(!action.content.exportedParameters.some(p => p.parameterName === name), `${page} must not export ${name}`);
+                }
+                assert.strictEqual(action.conditionalVisibility.parameterName, 'EstateLocalFilterResetAction');
+            }
+        }
+        for (const group of items.values()) {
+            const actions = group.content?.items?.filter(item => /_page_reset(?:_alternate)?$/.test(item.name || '')) || [];
+            if (!actions.length) continue;
+            assert.strictEqual(actions.length, 2, group.name);
+            const parsed = actions.map(action => ({
+                action,
+                row: JSON.parse(JSON.parse(action.content.query).content)[0]
+            }));
+            const { NextAction: firstNext, ...firstRow } = parsed[0].row;
+            const { NextAction: alternateNext, ...alternateRow } = parsed[1].row;
+            assert.deepStrictEqual(firstRow, alternateRow, group.name);
+            assert.deepStrictEqual([firstNext, alternateNext], ['1', '0'], group.name);
+            assert.deepStrictEqual(parsed.map(({ action }) => action.conditionalVisibility.comparison),
+                ['isNotEqualTo', 'isEqualTo'], group.name);
+            for (const { row, action } of parsed) {
+                for (const name of ['subscriptions', 'EstateLogAnalyticsWorkspaces', 'EstateAlertTrendRange',
+                    'EstateProfile', 'EstateBrowseLimit', 'EstateBrowsePageSize']) {
+                    assert.ok(!Object.hasOwn(row, name), `${group.name} must preserve ${name}`);
+                    assert.ok(!action.content.exportedParameters.some(p => p.parameterName === name),
+                        `${group.name} must not export ${name}`);
                 }
             }
+        }
+        for (const name of ['estate_alert_reset_filters', 'estate_findings_reset_filters', 'estate_cve_reset_filters']) {
+            const [row] = JSON.parse(JSON.parse(items.get(name).content.query).content);
+            assert.strictEqual(row.Action, 'Reset page filters', name);
+        }
+    });
+
+    it('resets every explicitly configured workbook parameter in both full reset actions', function () {
+        const workbook = loadWorkbook();
+        const items = loadWorkbookItems();
+        const flatten = list => list.flatMap(item => [item, ...flatten(item.content?.items || [])]);
+        const defaults = new Map();
+        for (const item of flatten(workbook.items)) for (const parameter of item.content?.parameters || []) {
+            if (parameter.criteriaData) continue;
+            let value = Object.hasOwn(parameter, 'defaultValue') ? parameter.defaultValue : parameter.value;
+            if (value === undefined && parameter.jsonData) {
+                try { value = JSON.parse(parameter.jsonData).find(option => option.selected)?.value; } catch {}
+            }
+            if (value === undefined && parameter.typeSettings?.includeAll) value = 'value::all';
+            if (value === undefined && parameter.isRequired === false && !parameter.isHiddenWhenLocked) value = '';
+            if (value === undefined) continue;
+            if (Array.isArray(value) && value.length === 1 && value[0] === 'value::all') value = 'value::all';
+            defaults.set(parameter.name, value);
+        }
+        for (const name of ['estate_reset_workbook', 'estate_reset_workbook_alternate']) {
+            const action = items.get(name);
+            const [row] = JSON.parse(JSON.parse(action.content.query).content);
+            for (const [parameter, value] of defaults) {
+                assert.deepStrictEqual(row[parameter], value, `${name}: ${parameter}`);
+                assert.ok(action.content.exportedParameters.some(p => p.parameterName === parameter),
+                    `${name}: ${parameter} is exported`);
+            }
+            assert.strictEqual(row.Action, 'Reset workbook');
+            assert.strictEqual(row.subscriptions, 'value::all');
+            assert.strictEqual(row.EstateLogAnalyticsWorkspaces, 'value::all');
+            assert.strictEqual(row.EstateAlertTrendRange, '7d');
         }
     });
 
