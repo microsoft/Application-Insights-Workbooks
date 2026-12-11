@@ -276,8 +276,7 @@ describe('Defender estate overview', function () {
         assert.doesNotMatch(alerts.query, /"ReportedEntities",/);
         assert.strictEqual((alerts.query.match(/\| mv-expand\b/g) || []).length, 1);
         assert.match(alerts.query, /\| order by GeneratedUtc desc, AlertId asc\n\| take \{EstateBrowseLimit\}/);
-        assert.match(alerts.query, /RowIndex >= \(toint\("\{EstateAlertPageInfo:\$\.current\}"\) - 1\) \* 25 and RowIndex < toint\("\{EstateAlertPageInfo:\$\.current\}"\) \* 25/);
-        assert.strictEqual(alerts.gridSettings.rowLimit, 25);
+        assert.match(alerts.query, /RowIndex >= \(toint\("\{EstateAlertPageInfo:\$\.current\}"\) - 1\) \* \{EstateBrowsePageSize\} and RowIndex < toint\("\{EstateAlertPageInfo:\$\.current\}"\) \* \{EstateBrowsePageSize\}/);
         assert.strictEqual(alerts.exportFieldName, 'AlertId');
         assert.strictEqual(alerts.exportParameterName, 'EstateSelectedAlert');
         assert.ok(alerts.gridSettings.formatters.some(f => f.columnMatch === 'AlertUrl' &&
@@ -553,6 +552,8 @@ describe('Defender estate overview', function () {
         const items = loadWorkbookItems();
         const parameters = [...items.values()].flatMap(item => item.content?.parameters || []);
         const comparison = 'estate_company_comparison';
+        const pageSize = '{EstateBrowsePageSize}';
+        const maxPageSize = Math.max(...items.get('estate_browse_settings_page_size').content.links.map(link => Number(link.subTarget)));
         for (const [prefix, tables = [prefix]] of [
             ['estate_manager_priorities'],
             ['estate_company_path_details', ['estate_company_path_name_details']],
@@ -576,12 +577,12 @@ describe('Defender estate overview', function () {
             const count = '| take {EstateBrowseLimit}\n| summarize MatchingRecords = count()';
             const context = parameters.find(p => p.name === `${page}Context`);
             const resolver = parameters.find(p => p.name === page).criteriaData.map(rule => rule.criteriaContext);
-            assert.match(context.criteriaData[0].criteriaContext.resultVal, /\{subscriptions:base64\}.*\.\{EstateBrowseLimit\}$/);
+            assert.match(context.criteriaData[0].criteriaContext.resultVal, /\{subscriptions:base64\}.*\.\{EstateBrowseLimit\}\.\{EstateBrowsePageSize\}$/);
             assert.ok(resolver.some(rule => rule.leftOperand === `${page}SavedContext` && rule.operator === '==' &&
                 rule.rightVal === `${page}Context` && rule.resultVal === `{${page}Cursor:$.page}`));
             assert.strictEqual(resolver.at(-1).resultVal, '1');
             assert.strictEqual(mode.criteriaData[0].criteriaContext.resultVal, `{${info.name}:$.mode}`);
-            assert.ok(info.query.includes(`${count}\n| extend PageCount = max_of(1, toint((MatchingRecords + 24) / 25))`), prefix);
+            assert.ok(info.query.includes(`${count}\n| extend PageSize = ${pageSize}\n| extend PageCount = max_of(1, toint((MatchingRecords + PageSize - 1) / PageSize))`), prefix);
             assert.match(info.query, /CurrentPage = min_of\(PageCount, max_of\(1, RequestedPage\)\)/);
             assert.match(info.query, /"label", strcat\("Page ", CurrentPage, " of ", PageCount\)/);
             assert.match(info.query, /case\(PageCount == 1, "single", CurrentPage == 1, "first", CurrentPage == PageCount, "last", "middle"\)/);
@@ -611,17 +612,17 @@ describe('Defender estate overview', function () {
                 assert.deepStrictEqual(info.crossComponentResources, table.crossComponentResources, tableName);
                 assert.strictEqual(info.queryType, table.queryType, tableName);
                 assert.deepStrictEqual(info.timeContext, table.timeContext, tableName);
-                assert.strictEqual(table.gridSettings.rowLimit, 25, tableName);
+                assert.strictEqual(table.gridSettings.rowLimit, maxPageSize, tableName);
                 const [, rows] = table.query.match(/^([\s\S]*?)\n\s*\| order by [^\n]+\n\| take \{EstateBrowseLimit\}\n/);
                 if (prefix !== `${comparison}_browse` && prefix !== 'estate_company_recurring_priorities_browse') {
                     assert.ok(info.query.startsWith(`${rows.replace(/^let Page = [^\n]+;\n/, '')}\n${count}`), tableName);
                 }
                 if (tableName === 'estate_company_current_incidents') {
                     assert.ok(table.query.startsWith(`let Page = ${pageNumber};\n`));
-                    assert.match(table.query, /RowIndex >= \(Page - 1\) \* 25 and RowIndex < Page \* 25/);
+                    assert.ok(table.query.includes(`RowIndex >= (Page - 1) * ${pageSize} and RowIndex < Page * ${pageSize}`));
                 } else {
-                    assert.ok(table.query.includes(`RowIndex >= (${pageNumber} - 1) * 25`), tableName);
-                    assert.ok(table.query.includes(`RowIndex < ${pageNumber} * 25`), tableName);
+                    assert.ok(table.query.includes(`RowIndex >= (${pageNumber} - 1) * ${pageSize}`), tableName);
+                    assert.ok(table.query.includes(`RowIndex < ${pageNumber} * ${pageSize}`), tableName);
                     assert.match(table.query, /make_list\(pack\([\s\S]*?\), 500\)\n\| mv-expand with_itemindex=RowIndex [^\n]+ limit 500/, tableName);
                 }
             }
@@ -638,7 +639,7 @@ describe('Defender estate overview', function () {
         const [probe] = items.get(`${prefix}_page_info`).content.parameters;
 
         assert.strictEqual(context.criteriaData[0].criteriaContext.resultVal,
-            `{subscriptions:base64}.{EstateActiveReviewSubscription:base64}.{${sort.name}}.{EstateBrowseLimit}`);
+            `{subscriptions:base64}.{EstateActiveReviewSubscription:base64}.{${sort.name}}.{EstateBrowseLimit}.{EstateBrowsePageSize}`);
         assert.match(table.query, /\| order by CriticalRecords desc, HighRecords desc, TotalUnhealthyRecords desc, AssessmentKey asc\n\| take \{EstateBrowseLimit\}\n/);
         assert.deepStrictEqual(probe.query.match(/^\| where .+$/gm).slice(0, 3), table.query.match(/^\| where .+$/gm).slice(0, 3));
         assert.strictEqual(probe.query.match(/\| extend PriorityRank = [^\n]+\n[^\n]+/)[0], table.query.match(/\| extend PriorityRank = [^\n]+\n[^\n]+/)[0]);
@@ -672,11 +673,8 @@ describe('Defender estate overview', function () {
         assert.match(query, /\| summarize Recommendation = max\(Recommendation\)/);
     });
 
-    it('offers the same paged table limit in Diagnostics for both technical profiles', function () {
+    it('offers independent settings for the total row limit and page size in both technical profiles', function () {
         const items = loadWorkbookItems();
-        const limit = items.get('wkbk_main_param').content.parameters.find(p => p.name === 'EstateBrowseLimit');
-        assert.strictEqual(limit.value, '100');
-        assert.strictEqual(limit.isGlobal, true);
         for (const [view, parameter] of [
             ['estate_diagnostics_views', 'EstateDiagnosticsView'],
             ['estate_manager_diagnostics_views', 'EstateManagerDiagnosticsView']
@@ -684,17 +682,25 @@ describe('Defender estate overview', function () {
             assert.ok(items.get(view).content.links.some(link => link.cellValue === parameter &&
                 link.linkLabel === 'Workbook settings' && link.subTarget === 'settings'));
         }
-        const settings = items.get('estate_browse_settings_limit');
-        assert.deepStrictEqual(settings.conditionalVisibility, {
-            parameterName: 'EstateActiveDiagnosticsView', comparison: 'isEqualTo', value: 'settings'
-        });
-        assert.deepStrictEqual(settings.content.links.map(link => [link.cellValue, link.subTarget]),
-            ['100', '250', '500'].map(value => [limit.name, value]));
+        for (const [name, setting, defaultValue, choices] of [
+            ['EstateBrowseLimit', 'limit', '100', ['100', '250', '500']],
+            ['EstateBrowsePageSize', 'page_size', '25', ['10', '25', '50', '100']]
+        ]) {
+            const parameter = items.get('wkbk_main_param').content.parameters.find(p => p.name === name);
+            assert.strictEqual(parameter.value, defaultValue);
+            assert.strictEqual(parameter.isGlobal, true);
+            const control = items.get(`estate_browse_settings_${setting}`);
+            assert.deepStrictEqual(control.conditionalVisibility, {
+                parameterName: 'EstateActiveDiagnosticsView', comparison: 'isEqualTo', value: 'settings'
+            });
+            assert.deepStrictEqual(control.content.links.map(link => [link.cellValue, link.subTarget]),
+                choices.map(value => [parameter.name, value]));
+        }
         assert.match(items.get('findings_completeness').content.query,
             /Recommendations > \{EstateBrowseLimit\}.*\n.*\n.*DetailedFindings > \{EstateBrowseLimit\}/);
     });
 
-    it('clears browse cursors on both reset actions but restores the limit only on workbook reset', function () {
+    it('clears browse cursors on both reset actions but restores paging settings only on workbook reset', function () {
         const items = loadWorkbookItems();
         for (const name of ['estate_reset_all_local_filters', 'estate_reset_all_local_filters_alternate',
             'estate_reset_workbook', 'estate_reset_workbook_alternate']) {
@@ -711,15 +717,17 @@ describe('Defender estate overview', function () {
                 EstateCompanyPriorityPageCursor: '{}',
                 EstateManagerPriorityPageCursor: '{}',
                 EstateResourceSearchPageCursor: '{}',
-                ...(name.startsWith('estate_reset_workbook') ? {EstateBrowseLimit: '100'} : {})
+                ...(name.startsWith('estate_reset_workbook') ? {EstateBrowseLimit: '100', EstateBrowsePageSize: '25'} : {})
             })) {
                 assert.strictEqual(row[parameter], value, `${name}: ${parameter}`);
                 assert.ok(reset.exportedParameters.slice(0, -1).some(p => p.fieldName === parameter &&
                     p.parameterName === parameter && p.defaultValue === value), `${name}: ${parameter}`);
             }
             if (name.startsWith('estate_reset_all_local_filters')) {
-                assert.ok(!Object.hasOwn(row, 'EstateBrowseLimit'));
-                assert.ok(!reset.exportedParameters.some(p => p.parameterName === 'EstateBrowseLimit'));
+                for (const parameter of ['EstateBrowseLimit', 'EstateBrowsePageSize']) {
+                    assert.ok(!Object.hasOwn(row, parameter));
+                    assert.ok(!reset.exportedParameters.some(p => p.parameterName === parameter));
+                }
             }
         }
     });
