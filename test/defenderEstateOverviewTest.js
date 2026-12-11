@@ -570,7 +570,8 @@ describe('Defender estate overview', function () {
             ['estate_resource_search_results']
         ]) {
             const infoItem = items.get(prefix === `${comparison}_browse` ? `${prefix}_paging` : `${prefix}_page_info`);
-            const [info, mode] = infoItem.content.parameters.slice(-2);
+            const info = infoItem.content.parameters.find(p => p.name.endsWith('PageInfo'));
+            const mode = infoItem.content.parameters.find(p => p.name.endsWith('PageMode'));
             const page = info.name.replace(/Info$/, '');
             const pageNumber = `toint("{${info.name}:$.current}")`;
             const count = '| take {EstateBrowseLimit}\n| summarize MatchingRecords = count()';
@@ -588,9 +589,18 @@ describe('Defender estate overview', function () {
             assert.match(info.query, /label = "Browse page", selected = true$/);
             const summary = items.get(`${prefix}_page_summary`);
             assert.strictEqual(summary.content.json, `**{${info.name}:$.label}**`);
-            assert.deepStrictEqual(summary.conditionalVisibility, {
+            const multiPage = {
                 parameterName: mode.name, comparison: 'isNotEqualTo', value: 'single'
-            });
+            };
+            if (prefix === 'estate_company_current_incidents') {
+                assert.ok(summary.conditionalVisibilities.some(condition =>
+                    condition.parameterName === 'EstateCurrentIncidentBrowseState' && condition.value === 'ready'));
+                assert.ok(summary.conditionalVisibilities.some(condition =>
+                    condition.parameterName === multiPage.parameterName &&
+                    condition.comparison === multiPage.comparison && condition.value === multiPage.value));
+            } else {
+                assert.deepStrictEqual(summary.conditionalVisibility, multiPage);
+            }
             const order = [...items.keys()];
             assert.ok(order.indexOf(summary.name) > order.indexOf(infoItem.name),
                 'the page readout must follow its metadata declaration');
@@ -635,6 +645,25 @@ describe('Defender estate overview', function () {
                 }
             }
         }
+    });
+
+    it('waits for incident paging metadata and explains unavailable data without returning a zero', function () {
+        const items = loadWorkbookItems();
+        const prefix = 'estate_company_current_incidents';
+        const state = items.get(`${prefix}_page_info`).content.parameters.find(
+            parameter => parameter.name === 'EstateCurrentIncidentBrowseState');
+        const rules = state.criteriaData.map(rule => rule.criteriaContext);
+        assert.deepStrictEqual(rules.slice(0, -1).map(rule => [rule.leftOperand, rule.operator, rule.rightVal, rule.resultVal]),
+            ['single', 'first', 'middle', 'last'].map(mode => ['EstateCurrentIncidentPageMode', '==', mode, 'ready']));
+        assert.strictEqual(rules.at(-1).operator, 'Default');
+        assert.strictEqual(rules.at(-1).resultVal, 'pending');
+        assert.strictEqual(state.value, 'pending');
+        assert.deepStrictEqual(items.get(prefix).conditionalVisibility,
+            { parameterName: state.name, comparison: 'isEqualTo', value: 'ready' });
+        const pending = items.get(`${prefix}_pending`);
+        assert.deepStrictEqual(pending.conditionalVisibility,
+            { parameterName: state.name, comparison: 'isEqualTo', value: 'pending' });
+        assert.match(pending.content.json, /`SecurityIncident`.*does not mean zero incidents/);
     });
 
     it('computes recurring recommendation pages from distinct groups using the selected sort and scope', function () {
