@@ -30,8 +30,19 @@ describe('Defender estate global trend range', function () {
         assert.strictEqual(workspaces.typeSettings.showDefault, false);
         assert.deepStrictEqual(JSON.parse(range.jsonData).map(option => option.value),
             ['7d', '14d', '30d', '3mo', '6mo']);
-        assert.ok(workbook.items.indexOf(items.get('wkbk_main_param')) <
-            workbook.items.indexOf(items.get('estate_reset_workbook')));
+        const order = [...items.keys()];
+        assert.ok(order.indexOf('wkbk_main_param') < order.indexOf('estate_reset_workbook'));
+    });
+
+    it('sets the same global range from Settings as from the header picker', function () {
+        const definitions = [...items.values()].flatMap(item => item.content?.parameters || [])
+            .filter(parameter => parameter.name === 'EstateAlertTrendRange');
+        assert.strictEqual(definitions.length, 1);
+        const [range] = definitions;
+        const controls = items.get('estate_workbook_settings_workspace').content.items;
+        const choices = controls.find(item => item.name === 'estate_settings_trend_range_choices').content.links;
+        assert.deepStrictEqual(choices.map(link => [link.linkTarget, link.cellValue, link.subTarget, link.linkLabel]),
+            JSON.parse(range.jsonData).map(option => ['parameter', range.name, option.value, option.label]));
     });
 
     it('connects each historical view to the same range without clipping six-month data', function () {

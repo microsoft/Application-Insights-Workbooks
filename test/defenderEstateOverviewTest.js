@@ -2,10 +2,14 @@ const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
 
-function loadSecureScore() {
+function loadWorkbook() {
     const file = path.join(__dirname, '..', 'Workbooks', 'Azure Security Center',
         'Defender for Cloud Estate', 'DefenderForCloudEstate.workbook');
-    const workbook = JSON.parse(fs.readFileSync(file, 'utf8'));
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+}
+
+function loadSecureScore() {
+    const workbook = loadWorkbook();
     const flatten = items => items.flatMap(item => [item, ...flatten(item.content?.items || [])]);
     const workspace = flatten(workbook.items).find(item => item.name === 'estate_score_workspace');
     const items = new Map(flatten(workspace.content.items).map(item => [item.name, item.content]));
@@ -13,11 +17,8 @@ function loadSecureScore() {
 }
 
 function loadWorkbookItems() {
-    const file = path.join(__dirname, '..', 'Workbooks', 'Azure Security Center',
-        'Defender for Cloud Estate', 'DefenderForCloudEstate.workbook');
-    const workbook = JSON.parse(fs.readFileSync(file, 'utf8'));
     const flatten = items => items.flatMap(item => [item, ...flatten(item.content?.items || [])]);
-    return new Map(flatten(workbook.items).map(item => [item.name, item]));
+    return new Map(flatten(loadWorkbook().items).map(item => [item.name, item]));
 }
 
 describe('Defender estate overview', function () {
@@ -685,11 +686,11 @@ describe('Defender estate overview', function () {
             ['estate_manager_workspaces', 'estate_manager_diagnostics_views', 'EstateManagerWorkspace']
         ]) {
             const links = items.get(workspace).content.links;
-            const index = links.findIndex(link => link.subTarget === 'diagnostics');
+            const index = links.findIndex(link => link.subTarget === 'settings');
             assert.ok(index >= 0);
             assert.deepStrictEqual(links.slice(index, index + 2).map(link => [link.cellValue, link.subTarget, link.linkLabel]), [
-                [parameter, 'diagnostics', 'Diagnostics'],
-                [parameter, 'settings', 'Workbook settings']
+                [parameter, 'settings', 'Settings'],
+                [parameter, 'diagnostics', 'Diagnostics']
             ]);
             assert.ok(!items.get(view).content.links.some(link => link.subTarget === 'settings'));
         }
@@ -709,6 +710,78 @@ describe('Defender estate overview', function () {
         }
         assert.match(items.get('findings_completeness').content.query,
             /Recommendations > \{EstateBrowseLimit\}.*\n.*\n.*DetailedFindings > \{EstateBrowseLimit\}/);
+    });
+
+    it('sets the profile and explains each control in Settings, including in Executive', function () {
+        const topLevel = new Map(loadWorkbook().items.map(item => [item.name, item]));
+        const settings = topLevel.get('estate_workbook_settings_workspace');
+        const { links } = topLevel.get('estate_leadership_workspaces').content;
+        const activeWorkspace = topLevel.get('wkbk_main_param').content.parameters.find(
+            parameter => parameter.name === 'EstateActiveWorkspace');
+        const executiveRoute = activeWorkspace.criteriaData.map(entry => entry.criteriaContext)
+            .find(route => route.leftOperand === 'EstateProfile' && route.rightVal === 'executive');
+        assert.strictEqual(executiveRoute.resultValType, 'param');
+        assert.deepStrictEqual(links.map(link => [link.cellValue, link.subTarget, link.linkLabel]), [
+            [executiveRoute.resultVal, topLevel.get('estate_executive_workspace').conditionalVisibility.value, 'Executive briefing'],
+            [executiveRoute.resultVal, settings.conditionalVisibility.value, 'Settings']
+        ]);
+        const controls = settings.content.items;
+        const supportedProfiles = controls.find(item => item.name === 'estate_profile_control').content.items[0].content.links;
+        assert.deepStrictEqual(supportedProfiles.map(link => [link.cellValue, link.subTarget]),
+            ['manager', 'executive', 'hunter'].map(profile => ['EstateProfile', profile]));
+        for (const [controlName, tipName] of [
+            ['estate_profile_control', 'estate_profile_guide'],
+            ['estate_field_guide_control', 'estate_settings_field_guide_tip'],
+            ['estate_ai_prompts_control', 'estate_settings_ai_prompts_tip'],
+            ['estate_changelog_control', 'estate_settings_changelog_tip'],
+            ['estate_settings_trend_range_choices', 'estate_settings_trend_range_tip'],
+            ['estate_browse_settings_limit', 'estate_settings_table_limit_tip'],
+            ['estate_browse_settings_page_size', 'estate_settings_page_size_tip']
+        ]) {
+            assert.ok(!topLevel.has(controlName), controlName);
+            const index = controls.findIndex(control => control.name === controlName);
+            assert.ok(index >= 0, controlName);
+            const tip = controls[index + 1];
+            assert.strictEqual(tip.name, tipName);
+            assert.match(tip.content.json, /ninja-cat-field-tip\.png/);
+            assert.deepStrictEqual(tip.conditionalVisibility, {
+                parameterName: 'ShowAdditionalInformation', comparison: 'isEqualTo', value: 'On'
+            });
+        }
+        assert.strictEqual(controls.find(item => item.name === 'estate_changelog').conditionalVisibility.parameterName, 'ShowChangelog');
+        assert.strictEqual(controls.find(item => item.name === 'estate_ai_field_guide_intro').conditionalVisibility.parameterName, 'ShowAiPrompts');
+    });
+
+    it('moves both full reset states into settings with an always-visible scope warning', function () {
+        const topLevel = new Map(loadWorkbook().items.map(item => [item.name, item]));
+        assert.ok(topLevel.has('estate_reset_all_local_filters'));
+        assert.ok(topLevel.has('estate_reset_all_local_filters_alternate'));
+        const controls = topLevel.get('estate_workbook_settings_workspace').content.items;
+        const index = controls.findIndex(item => item.name === 'estate_settings_reset_tip');
+        assert.ok(index >= 0);
+        const tip = controls[index];
+        assert.strictEqual(tip.conditionalVisibility, undefined);
+        assert.match(tip.content.json, /ninja-cat-field-tip\.png.*\*\*Subscriptions\*\* and \*\*Log Analytics workspaces\*\* to \*\*All\*\*/);
+
+        for (const [offset, name, next] of [[1, 'estate_reset_workbook', '1'], [2, 'estate_reset_workbook_alternate', '0']]) {
+            assert.ok(!topLevel.has(name), name);
+            assert.strictEqual(controls[index + offset].name, name);
+            const { content, conditionalVisibility } = controls[index + offset];
+            const [row] = JSON.parse(JSON.parse(content.query).content);
+            assert.strictEqual(row.Action, 'Reset workbook');
+            assert.strictEqual(row.subscriptions, 'value::all');
+            assert.strictEqual(row.EstateLogAnalyticsWorkspaces, 'value::all');
+            assert.strictEqual(row.NextAction, next);
+            assert.deepStrictEqual(conditionalVisibility, {
+                parameterName: 'EstateMasterResetAction',
+                comparison: next === '1' ? 'isNotEqualTo' : 'isEqualTo', value: '1'
+            });
+            const exports = content.exportedParameters.map(parameter => parameter.parameterName);
+            assert.ok(exports.indexOf('EstateBrowsePageSize') < exports.indexOf('EstateHunterWorkspace'));
+            assert.strictEqual(row.EstateLeadershipWorkspace, 'executive');
+            assert.strictEqual(content.exportedParameters.find(
+                parameter => parameter.parameterName === 'EstateLeadershipWorkspace').defaultValue, 'executive');
+        }
     });
 
     it('clears browse cursors on both reset actions but restores paging settings only on workbook reset', function () {
