@@ -118,6 +118,13 @@ The Executive what-if and Application groups panels rendered without query error
 
 ## Changelog
 
+### v0.03 — Recommendation browsing and compliance reporting
+
+- Browse up to 100 recurring high-priority recommendation groups in pages of 25. **Sort all pages** reorders the full list by name or count; **Next** appears only when more results are available within the table's limit.
+- Combines regulatory compliance and reporting coverage in **Compliance & reporting**. Reporting tiles show which subscriptions returned data, not which passed. **Provider plans** groups coverage by provider and workload.
+- Adds investigation links for reported recommendations and attack paths. **Path records** stays empty until you select a path group.
+- Separates **Reset all local filters**, which preserves subscription, workspace, and trend scope, from **Reset workbook (includes scope)**, which also restores scope defaults.
+
 ### v0.02 — Filter reset scope clarified
 
 - Renames the header action to **Reset listed filters** and updates **Diagnostics → Filter guide**. The reset restores defaults and page 1 for Alerts, Findings, and the CVE explorer without changing subscriptions, Log Analytics workspaces, or profile.
