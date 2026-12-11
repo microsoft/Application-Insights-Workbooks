@@ -34,14 +34,16 @@ describe('Defender estate global trend range', function () {
         assert.ok(order.indexOf('wkbk_main_param') < order.indexOf('estate_reset_workbook'));
     });
 
-    it('sets the same global range from Settings as from the header picker', function () {
+    it('hides the header picker and sets the global range from Settings tabs', function () {
         const definitions = [...items.values()].flatMap(item => item.content?.parameters || [])
             .filter(parameter => parameter.name === 'EstateAlertTrendRange');
         assert.strictEqual(definitions.length, 1);
         const [range] = definitions;
+        assert.strictEqual(range.isHiddenWhenLocked, true);
         const controls = items.get('estate_workbook_settings_workspace').content.items;
-        const choices = controls.find(item => item.name === 'estate_settings_trend_range_choices').content.links;
-        assert.deepStrictEqual(choices.map(link => [link.linkTarget, link.cellValue, link.subTarget, link.linkLabel]),
+        const choices = controls.find(item => item.name === 'estate_settings_trend_range_choices').content;
+        assert.strictEqual(choices.style, 'tabs');
+        assert.deepStrictEqual(choices.links.map(link => [link.linkTarget, link.cellValue, link.subTarget, link.linkLabel]),
             JSON.parse(range.jsonData).map(option => ['parameter', range.name, option.value, option.label]));
     });
 
