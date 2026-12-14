@@ -33,7 +33,7 @@ You need read access to the selected subscriptions and the workspaces you want t
 | **Rows per page** | 25 | Choose 10, 25, 50, or 100 rows per page. Use the paging buttons or, for open incidents, the page picker. |
 | <img src="./Images/ninja-cat-changelog.png" alt="" width="18" height="18" /> **Changelog** | Off | Show the workbook's release notes. |
 
-**Reset page filters** returns the current page to its starting filters without changing your shared scope, profile, or paging settings. **Reset workbook** restores the workbook defaults, including **All** for both scope settings. Neither clears the grid's built-in search or column sorting; those controls apply to the displayed page. Use **Sort all pages** where offered.
+Use **Reset page filters** where available, or **Reset what-if inputs** for Executive planning assumptions. These controls don't change your shared scope, profile, or paging settings. **Reset workbook** restores shared settings such as the profile, trend range, and paging without changing the selected subscriptions or workspaces. To change those selections, use **Settings → Scope**. None of these actions clears built-in grid search or column sorting. Use **Sort all pages** where offered.
 
 ## What the workbook can tell you
 
@@ -55,6 +55,7 @@ Use the [Azure Workbooks Advanced Editor](https://learn.microsoft.com/azure/azur
 
 | Version | What's changed |
 |---|---|
-| **v0.06** | Adds an open-incidents page picker; fixes subscription details, connector chart selection, and resets for Manager search, Executive planning assumptions, and Zero Trust filters. Shows the full 100-row software preview and counts each container package CVE once at its highest reported severity. Provider plans loads separately. |
+| **v0.07** | Makes **Reset workbook** repeatable without changing scope, adds **Reset what-if inputs**, moves Zero Trust resets next to their filters, and explains how to link Provider plans after a manual import. |
+| **v0.06** | Adds an open-incidents page picker and fixes subscription details, connector chart selection, and the Manager queue search reset. Shows the full 100-row software preview and counts each container package CVE once at its highest reported severity. Provider plans loads separately. |
 | **v0.05** | Makes the Settings scope apply across views and adds paging buttons to supported tables. |
 | **v0.04** | Introduces profile-specific headers, shared scope and settings, Ninja Cat tips and prompts, and separate workbook and page resets. |
