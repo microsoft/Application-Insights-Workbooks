@@ -15,8 +15,8 @@ You need read access to the selected subscriptions and the workspaces you want t
 
 | Profile | Who it's for | Where to start |
 |---|---|---|
-| <img src="./Images/profile-security-hunter.png" alt="" width="28" height="28" /> **Security Hunter** | Analysts investigating alerts and exposure | **Posture & investigations** for alerts, attack paths, and findings. Use **Executive overview** to compare subscriptions and **Assurance & inventory** to review reporting and provider plans. |
-| <img src="./Images/profile-security-manager.png" alt="" width="28" height="28" /> **Security Manager** | Teams prioritizing remediation and tracking response | **Operational posture** for a status check, then open the remediation queue, vulnerability views, or response metrics. |
+| <img src="./Images/profile-security-hunter.png" alt="" width="28" height="28" /> **Security Hunter** | Analysts investigating alerts and exposure | **Posture & investigations** for alerts, attack paths, and findings. Use **Security operations** for operational follow-up and **Assurance & inventory** for reporting and provider plans. |
+| <img src="./Images/profile-security-manager.png" alt="" width="28" height="28" /> **Security Manager** | Teams prioritizing remediation and tracking response | **Security operations → Overview** for a status check, then open the remediation queue, vulnerability views, or response metrics. |
 | <img src="./Images/profile-executive.png" alt="" width="28" height="28" /> **Executive** | Leaders deciding what needs attention | **Executive overview** for reported risks and evidence gaps, **Action priorities** for recurring issues, and **Incidents & time to close** for response evidence. |
 
 ## Settings
@@ -32,6 +32,8 @@ You need read access to the selected subscriptions and the workspaces you want t
 | **Paged table limit** | 100 | Browse up to 100, 250, or 500 rows in supported tables. This doesn't change totals, charts, or fixed previews. |
 | **Rows per page** | 25 | Choose 10, 25, 50, or 100 rows per page. Use the paging buttons or, for open incidents, the page picker. |
 | <img src="./Images/ninja-cat-changelog.png" alt="" width="18" height="18" /> **Changelog** | Off | Show the workbook's release notes. |
+
+**Security operations** is a section available in both technical profiles. Opening it does not switch profiles; use **Profile View** in Settings to switch profiles. Its **Overview**, **Remediation queue**, and **Vulnerability management** tabs appear below the main menu.
 
 Use **Reset page filters** where available, or **Reset what-if inputs** for Executive planning assumptions. **Reset workbook** restores shared settings such as the profile, trend range, and paging without changing the selected subscriptions or workspaces. To change those selections, use **Settings → Scope**. None of these actions clears built-in grid search or column sorting. Use **Sort all pages** where offered.
 
@@ -59,6 +61,7 @@ Use the [Azure Workbooks Advanced Editor](https://learn.microsoft.com/azure/azur
 
 | Version | What's changed |
 |---|---|
+| **v0.10** | Keeps the selected profile and main menu when opening **Security operations**, and places its submenus directly below the main navigation. |
 | **v0.09** | Improves high-severity alert and API plan coverage views, corrects AKS vCPU estimates for recognized VM sizes, keeps AWS accounts with unpriced serverless usage visible, and gives cost planning and Provider plans their own resets. |
 | **v0.08** | Fixes DevOps platform labels and adds a **Repository platform** picker for GitHub, Azure DevOps, and GitLab inventory. **All** is the default. |
 | **v0.07** | Makes **Reset workbook** repeatable without changing scope, adds **Reset what-if inputs**, moves Zero Trust resets next to their filters, and explains how to link Provider plans after a manual import. |
