@@ -33,7 +33,7 @@ You need read access to the selected subscriptions and the workspaces you want t
 | **Rows per page** | 25 | Choose 10, 25, 50, or 100 rows per page. Use the paging buttons or, for open incidents, the page picker. |
 | <img src="./Images/ninja-cat-changelog.png" alt="" width="18" height="18" /> **Changelog** | Off | Show the workbook's release notes. |
 
-Use **Reset page filters** where available, or **Reset what-if inputs** for Executive planning assumptions. These controls don't change your shared scope, profile, or paging settings. **Reset workbook** restores shared settings such as the profile, trend range, and paging without changing the selected subscriptions or workspaces. To change those selections, use **Settings → Scope**. None of these actions clears built-in grid search or column sorting. Use **Sort all pages** where offered.
+Use **Reset page filters** where available, or **Reset what-if inputs** for Executive planning assumptions. **Reset workbook** restores shared settings such as the profile, trend range, and paging without changing the selected subscriptions or workspaces. To change those selections, use **Settings → Scope**. None of these actions clears built-in grid search or column sorting. Use **Sort all pages** where offered.
 
 ## What the workbook can tell you
 
@@ -47,6 +47,10 @@ Use **Reset page filters** where available, or **Reset what-if inputs** for Exec
 
 An empty result may mean the source is missing, inaccessible, or outside your selection. Verify important findings in [Defender for Cloud](https://learn.microsoft.com/azure/defender-for-cloud/defender-for-cloud-introduction) or [Microsoft Sentinel](https://learn.microsoft.com/azure/sentinel/overview) before acting.
 
+In **Security Hunter → Assurance & inventory → DevOps evidence**, choose **Repository platform → GitHub** to see GitHub records in **Application delivery evidence** and **Show reported DevOps repositories**. Choose **All** to see every reported platform. If a platform is empty, check its connector and the selected subscriptions in **Settings → Scope**.
+
+In **Cost planning reference**, use **Reset estimate inputs** to restore plan, connector, and discount defaults. In **API planning lab**, **Reset API what-if inputs** resets the comparison without changing the plan applied to the overall estimate. Check **Unpriced AKS pools** before relying on the subtotal: it excludes pools whose VM size or node count the workbook can't price.
+
 ### Manual import
 
 Use the [Azure Workbooks Advanced Editor](https://learn.microsoft.com/azure/azure-monitor/visualize/workbooks-create-workbook) to paste and apply [DefenderForCloudEstate.workbook](./DefenderForCloudEstate.workbook). **Provider plans** loads separately. If its gallery template isn't available, import [ProviderPlans.workbook](./Provider%20Plans/ProviderPlans.workbook) into a separate workbook and save it as a **shared workbook**. Then edit the **Provider plans** group in the main workbook, choose **From a template**, replace its template ID with the shared workbook's full Azure resource ID, and select **Load**. Give readers access to the shared workbook as well as the data sources. The other views don't require this companion.
@@ -55,6 +59,8 @@ Use the [Azure Workbooks Advanced Editor](https://learn.microsoft.com/azure/azur
 
 | Version | What's changed |
 |---|---|
+| **v0.09** | Improves high-severity alert and API plan coverage views, corrects AKS vCPU estimates for recognized VM sizes, keeps AWS accounts with unpriced serverless usage visible, and gives cost planning and Provider plans their own resets. |
+| **v0.08** | Fixes DevOps platform labels and adds a **Repository platform** picker for GitHub, Azure DevOps, and GitLab inventory. **All** is the default. |
 | **v0.07** | Makes **Reset workbook** repeatable without changing scope, adds **Reset what-if inputs**, moves Zero Trust resets next to their filters, and explains how to link Provider plans after a manual import. |
 | **v0.06** | Adds an open-incidents page picker and fixes subscription details, connector chart selection, and the Manager queue search reset. Shows the full 100-row software preview and counts each container package CVE once at its highest reported severity. Provider plans loads separately. |
 | **v0.05** | Makes the Settings scope apply across views and adds paging buttons to supported tables. |
