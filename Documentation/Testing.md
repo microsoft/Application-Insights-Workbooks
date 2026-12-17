@@ -60,38 +60,3 @@ If after trying these steps you can't deploy your gallery or templates, [file an
 > As of June 2024, a previous third testing option, for uploading an entire template gallery package to an external site or storage account for testing, is no longer available. 
 >
 > Passing the `feature.workbookGalleryRedirect` feature flag will be ignored. Use the [Redirecting to a GitHub branch](#redirecting-the-gallery-to-a-github-branch) instructions above instead.
-
-## Workbook-specific automated tests
-
-You can add automated tests for your workbook. The PR build runs them **only when a file in your top-level workbook folder changes**. If a test fails, the PR build fails.
-
-### How to add a test
-1. Create a `*.test.js` file in your workbook folder, for example `Workbooks/SDKStats/SDKStats.test.js`. Do not use the root `/test` folder.
-2. Use `mocha` and `chai`. Load your workbook with `readWorkbook` from `test/helpers/workbook.js`, or build paths from `__dirname`.
-3. Run it locally: `npx mocha --forbid-only "Workbooks/<YourFolder>/**/*.test.js"`.
-
-### Rules
-These rules keep `scripts/generateTemplates.js` working. The checks in `test/workbookTestGuards.js` run on every PR. They fail the build for the location, test data and `require` rules. You must follow the other rules yourself. This includes the file name: a file that does not end in `.test.js` is never run.
-
-- Test files go in `Workbooks/<YourFolder>/`. **Do not put workbook tests in the root `/test` folder.** Tests there run on every PR, for every workbook. Do not put tests in `Cohorts/` or `gallery/` either.
-- Name test files `*.test.js`.
-- Do not add test data ending in `.workbook`, `.cohort`, `.armtemplate` or `.json` in folders named `test`, `tests`, `fixture`, `fixtures` or `__fixtures__`. The scripts read them as real templates. Keep test data inside the test file.
-- Only `require` Node built-ins, relative files, or packages in the root `package.json`.
-- Do not generate extra files when your tests run (for example logs or output files) inside `Workbooks/`, `Cohorts/` or `gallery/`.
-- Do not use `.only`. It fails the build when your workbook tests run.
-
-### Best practices
-- **Test behavior that can break.** Check parameters, query filters, conditional visibility, links between workbooks and other things a change could break by mistake. Skip checks that only repeat the workbook content.
-- **Find items by name, not by position.** Look up a step by its `name` (like `SDKStats.test.js` does). Index lookups break when someone adds a step.
-- **Check the important part.** Use `assert.include` for the part of a query that matters, such as one filter line. Avoid comparing a full query or the full JSON.
-- **Give clear failure messages.** Say what was expected, for example `assert.exists(chart, 'Failed Telemetry Chart must exist')`.
-- **Keep tests small.** One test checks one thing. Use a loop to cover similar cases, such as each chart or each parameter.
-- **Load the workbook once.** Read the file at the top of the test file, or use `readWorkbook`, and do not change it.
-- **Keep tests fast and offline.** Do not call Azure or the network. Read local files only.
-- **Make tests stable.** Do not depend on dates, order of files or the current folder. Build paths from `__dirname`.
-- **Run the test before you push.** Break the workbook on purpose to confirm the test fails, then fix it.
-### What runs when
-| Change | What runs |
-|---|---|
-| Any PR | Global tests in `test/` (`npm test`) |
-| PR touching `Workbooks/<YourFolder>/` | Your `*.test.js` files, in addition |
