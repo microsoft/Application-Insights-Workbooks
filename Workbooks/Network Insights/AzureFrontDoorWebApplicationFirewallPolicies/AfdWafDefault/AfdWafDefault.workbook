@@ -4,7 +4,7 @@
     {
       "type": 1,
       "content": {
-        "json": "WAF data is shown only if Diagnostic Settings are enabled for the Azure Front Door profile and WAF policy associations.",
+        "json": "WAF data is shown only if Diagnostic Settings are enabled for the Azure Front Door profile and WAF policy associations. Log-based views show only the log data that reached your Log Analytics workspace, so they can miss requests, for example after the workspace reaches its daily cap. Metric charts count every request.",
         "style": "info"
       },
       "name": "text - 5"
@@ -59,7 +59,7 @@
             "type": 4,
             "isRequired": true,
             "value": {
-              "durationMs": 259200000
+              "durationMs": 604800000
             },
             "typeSettings": {
               "selectableValues": [
@@ -489,7 +489,7 @@
                   "type": 3,
                   "content": {
                     "version": "KqlItem/1.0",
-                    "query": "let ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet Policy_list = dynamic([{PolicyScope}]);\nlet Resource_list = dynamic([{ResourceId}]);\nlet FirewallTransactions =\n    AzureDiagnostics\n    | where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n    | where TimeGenerated {detectionTime}\n    | where ResourceId in~ (Resource_list)\n    | where tostring(column_ifexists(\"policy_s\", \"NA\")) in (Policy_list)\n    | extend Hostname = iif(isempty(tostring(column_ifexists(\"host_s\", \"\"))), \"NA\", tostring(column_ifexists(\"host_s\", \"\")))\n    | where Hostname contains '{HostName}'\n    | project TrackingReference = tostring(column_ifexists(\"trackingReference_s\", \"\"));\nFirewallTransactions\n| join kind=inner (\n    AzureDiagnostics\n    | where Category =~ \"FrontDoorAccessLog\"\n    | where TimeGenerated {detectionTime}\n    | where ResourceId in~ (Resource_list)\n    | project\n        TrackingReference = tostring(column_ifexists(\"trackingReference_s\", \"\")),\n        ResourceId = tostring(ResourceId),\n        requestUri = ToPath(tostring(column_ifexists(\"requestUri_s\", \"\"))),\n        originalUri = ToPathQuery(tostring(column_ifexists(\"requestUri_s\", \"\"))),\n        httpMethod = tostring(column_ifexists(\"httpMethod_s\", \"\")),\n        httpStatus = tostring(column_ifexists(\"httpStatusCode_s\", column_ifexists(\"httpStatusCode_d\", \"\")))\n) on TrackingReference\n| extend\n    access_log = strcat(\"AzureDiagnostics | where Category =~ \\\"FrontDoorAccessLog\\\" | where TimeGenerated {detectionTime} | where trackingReference_s == \\\"\", TrackingReference, \"\\\"\"),\n    firewall_log = strcat(\"AzureDiagnostics | where Category =~ \\\"FrontDoorWebApplicationFirewallLog\\\" | where TimeGenerated {detectionTime} | where trackingReference_s == \\\"\", TrackingReference, \"\\\"\")\n| project ResourceId, requestUri, originalUri, httpMethod, httpStatus, TransactionId = TrackingReference, access_log, firewall_log",
+                    "query": "let ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet Policy_list = dynamic([{PolicyScope}]);\nlet Resource_list = dynamic([{ResourceId}]);\nlet FirewallTransactions =\n    AzureDiagnostics\n    | where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n    | where TimeGenerated {detectionTime}\n    | where ResourceId in~ (Resource_list)\n    | where tostring(column_ifexists(\"policy_s\", \"NA\")) in (Policy_list)\n    | extend Hostname = iif(isempty(tostring(column_ifexists(\"host_s\", \"\"))), \"NA\", tostring(column_ifexists(\"host_s\", \"\")))\n    | where Hostname contains '{HostName}'\n    | extend TrackingReference = tostring(column_ifexists(\"trackingReference_s\", \"\")), WafResourceId = tostring(ResourceId), WafUri = tostring(column_ifexists(\"requestUri_s\", \"\"))\n    | where isnotempty(TrackingReference)\n    // One row per request: a request that matched several rules is listed once\n    | summarize arg_max(TimeGenerated, WafResourceId, WafUri) by TrackingReference;\n// Requests with no access log entry (for example, when the access log isn't collected) are kept, with the URI from the firewall log\nFirewallTransactions\n| join kind=leftouter (\n    AzureDiagnostics\n    | where Category =~ \"FrontDoorAccessLog\"\n    | where TimeGenerated {detectionTime}\n    | where ResourceId in~ (Resource_list)\n    | project\n        TrackingReference = tostring(column_ifexists(\"trackingReference_s\", \"\")),\n        AccessResourceId = tostring(ResourceId),\n        AccessUri = tostring(column_ifexists(\"requestUri_s\", \"\")),\n        httpMethod = tostring(column_ifexists(\"httpMethod_s\", \"\")),\n        httpStatus = tostring(column_ifexists(\"httpStatusCode_s\", column_ifexists(\"httpStatusCode_d\", \"\")))\n) on TrackingReference\n| extend AccessLogFound = toint(isnotempty(TrackingReference1))\n| summarize arg_max(AccessLogFound, *) by TrackingReference\n| extend\n    ResourceId = iff(AccessLogFound == 1, AccessResourceId, WafResourceId),\n    requestUri = ToPath(iff(AccessLogFound == 1, AccessUri, WafUri)),\n    originalUri = ToPathQuery(iff(AccessLogFound == 1, AccessUri, WafUri)),\n    AccessLogEntry = iff(AccessLogFound == 1, \"Found\", \"Not found\")\n| extend\n    access_log = strcat(\"AzureDiagnostics | where Category =~ \\\"FrontDoorAccessLog\\\" | where TimeGenerated {detectionTime} | where trackingReference_s == \\\"\", TrackingReference, \"\\\"\"),\n    firewall_log = strcat(\"AzureDiagnostics | where Category =~ \\\"FrontDoorWebApplicationFirewallLog\\\" | where TimeGenerated {detectionTime} | where trackingReference_s == \\\"\", TrackingReference, \"\\\"\")\n| project ResourceId, requestUri, originalUri, httpMethod, httpStatus, TransactionId = TrackingReference, AccessLogEntry, access_log, firewall_log",
                     "size": 0,
                     "showAnalytics": true,
                     "title": "URL Impacted for Selected Scope",
@@ -642,6 +642,10 @@
                         {
                           "columnId": "TransactionId",
                           "label": "Request Id"
+                        },
+                        {
+                          "columnId": "AccessLogEntry",
+                          "label": "Access log entry"
                         },
                         {
                           "columnId": "access_log",
@@ -995,7 +999,7 @@
                   "type": 3,
                   "content": {
                     "version": "KqlItem/1.0",
-                    "query": "let ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet Policy_list   = dynamic([{PolicyScope}]);\nlet Resource_list = dynamic([{ResourceId}]);\n\nlet selectedActionParam = replace_string(tostring('{selectedAction}'), '\"', '');\nlet ruleIdParam         = replace_string(tostring('{RuleId}'), '\"', '');\nlet hostNameParam       = replace_string(tostring('{HostNameNoPort}'), '\"', '');\n\n// ---- AFD WAF transactions ----\nAzureDiagnostics\n| where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n| where TimeGenerated {detectionTime}\n| extend WafRuleName = tostring(column_ifexists(\"ruleName_s\", \"\")),\n    WafRuleSetTypeField = tostring(column_ifexists(\"ruleSetType_s\", \"\")),\n    WafRuleGroupField = tostring(column_ifexists(\"ruleGroup_s\", \"\"))\n| extend IsCustomRule = WafRuleSetTypeField =~ \"Custom\"\n    or WafRuleGroupField =~ \"Custom\"\n    or WafRuleGroupField =~ \"Custom Rules\"\n    or not(WafRuleName matches regex @\"RuleSet-[0-9.]+-\")\n| where ResourceId in~ (Resource_list)\n| where column_ifexists(\"policy_s\", \"\") in (Policy_list)\n| where column_ifexists(\"action_s\", \"\") == selectedActionParam\n| extend Parts = split(column_ifexists(\"ruleName_s\", \"\"), \"-\")\n| extend\n    RuleSetType    = iff(IsCustomRule, \"Custom\", iff(array_length(Parts) > 0, tostring(Parts[0]), \"\")),\n    RuleSetVersion = iff(IsCustomRule, \"N/A\", iff(array_length(Parts) > 1, tostring(Parts[1]), \"\")),\n    RuleGroup      = iff(IsCustomRule, \"[Custom Rules]\", iff(array_length(Parts) > 2, tostring(Parts[2]), \"\")),\n    RuleId         = iff(IsCustomRule, WafRuleName, iff(array_length(Parts) > 3, tostring(Parts[3]), WafRuleName)),\n    Hostname       = iif(isempty(tostring(column_ifexists(\"host_s\", \"\"))), \"NA\", tostring(column_ifexists(\"host_s\", \"\"))),\n    TransactionId  = tostring(column_ifexists(\"trackingReference_s\", \"\"))\n| where isempty(ruleIdParam) or RuleId == ruleIdParam or column_ifexists(\"ruleName_s\", \"\") contains ruleIdParam\n| where isempty(hostNameParam) or Hostname contains hostNameParam\n| distinct TransactionId\n| join kind=inner\n(\n    // ---- AFD Access logs ----\n    AzureDiagnostics\n    | where Category =~ \"FrontDoorAccessLog\"\n    | where TimeGenerated {detectionTime}\n    | where ResourceId in~ (Resource_list)\n    | extend\n        TransactionId = tostring(column_ifexists(\"trackingReference_s\", \"\")),\n        HostNameCol   = tostring(column_ifexists(\"hostName_s\", \"\")),\n        HostCol       = tostring(column_ifexists(\"host_s\", \"\")),\n        RequestUriCol = tostring(column_ifexists(\"requestUri_s\", \"\")),\n        HttpMethodCol = tostring(column_ifexists(\"httpMethod_s\", \"\"))\n    | extend\n        host_s1 = iif(isempty(HostNameCol), HostCol, HostNameCol),\n        requestUri_s1 = ToPath(RequestUriCol),\n        httpMethod_s1 = HttpMethodCol,\n        originalRequestUriWithArgs_s1 = ToPathQuery(RequestUriCol)\n    | project\n        TransactionId,\n        ResourceId = tostring(ResourceId),\n        host_s1,\n        requestUri_s1,\n        httpMethod_s1,\n        originalRequestUriWithArgs_s1\n)\non TransactionId\n| extend\n    access_log = strcat(\n        'AzureDiagnostics | where Category =~ \"FrontDoorAccessLog\" | where TimeGenerated {detectionTime} | where trackingReference_s == \"',\n        TransactionId,\n        '\"'\n    ),\n    firewall_log = strcat(\n        'AzureDiagnostics | where Category =~ \"FrontDoorWebApplicationFirewallLog\" | where TimeGenerated {detectionTime} | where trackingReference_s == \"',\n        TransactionId,\n        '\"'\n    )\n| project\n    ResourceId,\n    host_s1,\n    requestUri_s1,\n    httpMethod_s1,\n    originalRequestUriWithArgs_s1,\n    transactionId_g = TransactionId,\n    access_log,\n    firewall_log\n| order by\n    host_s1,\n    requestUri_s1,\n    httpMethod_s1,\n    originalRequestUriWithArgs_s1,\n    tostring(column_ifexists(\"transactionId_g\", \"\"))\n| extend id = new_guid()",
+                    "query": "let ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet Policy_list   = dynamic([{PolicyScope}]);\nlet Resource_list = dynamic([{ResourceId}]);\n\nlet selectedActionParam = replace_string(tostring('{selectedAction}'), '\"', '');\nlet ruleIdParam         = replace_string(tostring('{RuleId}'), '\"', '');\nlet hostNameParam       = replace_string(tostring('{HostNameNoPort}'), '\"', '');\n\n// ---- AFD WAF transactions ----\nAzureDiagnostics\n| where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n| where TimeGenerated {detectionTime}\n| extend WafRuleName = tostring(column_ifexists(\"ruleName_s\", \"\")),\n    WafRuleSetTypeField = tostring(column_ifexists(\"ruleSetType_s\", \"\")),\n    WafRuleGroupField = tostring(column_ifexists(\"ruleGroup_s\", \"\"))\n| extend IsCustomRule = WafRuleSetTypeField =~ \"Custom\"\n    or WafRuleGroupField =~ \"Custom\"\n    or WafRuleGroupField =~ \"Custom Rules\"\n    or not(WafRuleName matches regex @\"RuleSet-[0-9.]+-\")\n| where ResourceId in~ (Resource_list)\n| where column_ifexists(\"policy_s\", \"\") in (Policy_list)\n| where column_ifexists(\"action_s\", \"\") == selectedActionParam\n| extend Parts = split(column_ifexists(\"ruleName_s\", \"\"), \"-\")\n| extend\n    RuleSetType    = iff(IsCustomRule, \"Custom\", iff(array_length(Parts) > 0, tostring(Parts[0]), \"\")),\n    RuleSetVersion = iff(IsCustomRule, \"N/A\", iff(array_length(Parts) > 1, tostring(Parts[1]), \"\")),\n    RuleGroup      = iff(IsCustomRule, \"[Custom Rules]\", iff(array_length(Parts) > 2, tostring(Parts[2]), \"\")),\n    RuleId         = iff(IsCustomRule, WafRuleName, iff(array_length(Parts) > 3, tostring(Parts[3]), WafRuleName)),\n    Hostname       = iif(isempty(tostring(column_ifexists(\"host_s\", \"\"))), \"NA\", tostring(column_ifexists(\"host_s\", \"\"))),\n    TransactionId  = tostring(column_ifexists(\"trackingReference_s\", \"\"))\n| where isempty(ruleIdParam) or RuleId == ruleIdParam or column_ifexists(\"ruleName_s\", \"\") contains ruleIdParam\n| where isempty(hostNameParam) or Hostname contains hostNameParam\n| extend WafResourceId = tostring(ResourceId), WafHost = Hostname, WafUri = tostring(column_ifexists(\"requestUri_s\", \"\"))\n| where isnotempty(TransactionId)\n// One row per request\n| summarize arg_max(TimeGenerated, WafResourceId, WafHost, WafUri) by TransactionId\n// Requests with no access log entry (for example, when the access log isn't collected) are kept, with the host and URI from the firewall log\n| join kind=leftouter\n(\n    // ---- AFD Access logs ----\n    AzureDiagnostics\n    | where Category =~ \"FrontDoorAccessLog\"\n    | where TimeGenerated {detectionTime}\n    | where ResourceId in~ (Resource_list)\n    | extend\n        TransactionId = tostring(column_ifexists(\"trackingReference_s\", \"\")),\n        HostNameCol   = tostring(column_ifexists(\"hostName_s\", \"\")),\n        HostCol       = tostring(column_ifexists(\"host_s\", \"\")),\n        RequestUriCol = tostring(column_ifexists(\"requestUri_s\", \"\")),\n        HttpMethodCol = tostring(column_ifexists(\"httpMethod_s\", \"\"))\n    | extend\n        host_s1 = iif(isempty(HostNameCol), HostCol, HostNameCol),\n        requestUri_s1 = ToPath(RequestUriCol),\n        httpMethod_s1 = HttpMethodCol,\n        originalRequestUriWithArgs_s1 = ToPathQuery(RequestUriCol)\n    | project\n        TransactionId,\n        ResourceId = tostring(ResourceId),\n        host_s1,\n        requestUri_s1,\n        httpMethod_s1,\n        originalRequestUriWithArgs_s1\n)\non TransactionId\n| extend AccessLogFound = toint(isnotempty(TransactionId1))\n| summarize arg_max(AccessLogFound, *) by TransactionId\n| extend\n    ResourceId = iff(AccessLogFound == 1, ResourceId, WafResourceId),\n    host_s1 = iff(AccessLogFound == 1, host_s1, WafHost),\n    requestUri_s1 = iff(AccessLogFound == 1, requestUri_s1, ToPath(WafUri)),\n    originalRequestUriWithArgs_s1 = iff(AccessLogFound == 1, originalRequestUriWithArgs_s1, ToPathQuery(WafUri)),\n    AccessLogEntry = iff(AccessLogFound == 1, \"Found\", \"Not found\")\n| extend\n    access_log = strcat(\n        'AzureDiagnostics | where Category =~ \"FrontDoorAccessLog\" | where TimeGenerated {detectionTime} | where trackingReference_s == \"',\n        TransactionId,\n        '\"'\n    ),\n    firewall_log = strcat(\n        'AzureDiagnostics | where Category =~ \"FrontDoorWebApplicationFirewallLog\" | where TimeGenerated {detectionTime} | where trackingReference_s == \"',\n        TransactionId,\n        '\"'\n    )\n| project\n    ResourceId,\n    host_s1,\n    requestUri_s1,\n    httpMethod_s1,\n    originalRequestUriWithArgs_s1,\n    transactionId_g = TransactionId,\n    AccessLogEntry,\n    access_log,\n    firewall_log\n| order by\n    host_s1,\n    requestUri_s1,\n    httpMethod_s1,\n    originalRequestUriWithArgs_s1,\n    tostring(column_ifexists(\"transactionId_g\", \"\"))\n| extend id = new_guid()",
                     "size": 0,
                     "showAnalytics": true,
                     "title": "Rule-Impacted URLs for Selected Host",
@@ -1138,6 +1142,10 @@
                         {
                           "columnId": "transactionId_g",
                           "label": "Request Id"
+                        },
+                        {
+                          "columnId": "AccessLogEntry",
+                          "label": "Access log entry"
                         },
                         {
                           "columnId": "access_log",
@@ -1336,6 +1344,14 @@
                   "linkTarget": "parameter",
                   "linkLabel": "Azure WAF Metrics",
                   "subTarget": "WAFMetricsTab",
+                  "style": "link"
+                },
+                {
+                  "id": "985277ac-6c0e-59a3-a636-8fd62ade18e8",
+                  "cellValue": "MonitorSelectedTab",
+                  "linkTarget": "parameter",
+                  "linkLabel": "HTTP DDoS (Preview)",
+                  "subTarget": "DDoSTab",
                   "style": "link"
                 }
               ]
@@ -2227,6 +2243,2745 @@
               "value": "WAFMetricsTab"
             },
             "name": "WAF metrics"
+          },
+          {
+            "type": 12,
+            "content": {
+              "version": "NotebookGroup/1.0",
+              "groupType": "editable",
+              "items": [
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "**HTTP DDoS** shows how the HTTP DDoS rule set protected the apps behind this WAF policy: whether its rules are checking requests, when it acted, what it did, which clients it acted on, how your origin held up, and what the traffic looked like.\n\nThe charts use Azure Front Door platform metrics and count every request that an HTTP DDoS rule acted on. The tables use the Front Door WAF log and access log, so they need diagnostic settings that send these logs to a Log Analytics workspace. They can show far fewer events than the charts, and the log completeness check below shows whether logs are missing. [Learn more about the HTTP DDoS rule set](https://learn.microsoft.com/azure/web-application-firewall/afds/http-ddos-ruleset)",
+                    "style": "info"
+                  },
+                  "name": "text - ddos intro"
+                },
+                {
+                  "type": 9,
+                  "name": "parameters - ddos status",
+                  "content": {
+                    "version": "KqlParameterItem/1.0",
+                    "style": "pills",
+                    "queryType": 0,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "parameters": [
+                      {
+                        "id": "3923951f-0754-5c54-9c7d-b782bf32562c",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "DdosRuleSetState",
+                        "type": 1,
+                        "isHiddenWhenLocked": true,
+                        "query": "resources\n| where id in~ ({Resource})\n| where type =~ \"microsoft.network/frontdoorwebapplicationfirewallpolicies\"\n| extend Sets = tostring(properties.managedRules.managedRuleSets), Sku = tostring(sku.name)\n| summarize Policies = count(), WithDdos = sum(iff(Sets contains \"Microsoft_HTTPDDoSRuleSet\", 1, 0)), Premium = sum(iff(Sku =~ \"Premium_AzureFrontDoor\", 1, 0))\n| project State = iff(Policies == 0, \"Unknown\", iff(WithDdos > 0, \"Assigned\", iff(Premium == 0, \"Not available\", \"Not assigned\")))",
+                        "queryType": 1,
+                        "resourceType": "microsoft.resourcegraph/resources",
+                        "crossComponentResources": [
+                          "{Resource}"
+                        ]
+                      },
+                      {
+                        "id": "40527c8f-e03f-5b23-a1c5-905567a582e8",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "DdosPolicyMode",
+                        "type": 1,
+                        "isHiddenWhenLocked": true,
+                        "query": "resources\n| where id in~ ({Resource})\n| where type =~ \"microsoft.network/frontdoorwebapplicationfirewallpolicies\"\n| summarize Modes = make_set(tostring(properties.policySettings.mode))\n| project Mode = iff(isempty(tostring(Modes[0])), \"Unknown\", tostring(Modes[0]))",
+                        "queryType": 1,
+                        "resourceType": "microsoft.resourcegraph/resources",
+                        "crossComponentResources": [
+                          "{Resource}"
+                        ]
+                      },
+                      {
+                        "id": "d7368f03-115a-53aa-aa37-3514e95db0f1",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "DdosPolicyName",
+                        "type": 1,
+                        "isHiddenWhenLocked": true,
+                        "query": "resources\n| where id in~ ({Resource})\n| where type =~ \"microsoft.network/frontdoorwebapplicationfirewallpolicies\"\n| project Name = name\n| take 1",
+                        "queryType": 1,
+                        "resourceType": "microsoft.resourcegraph/resources",
+                        "crossComponentResources": [
+                          "{Resource}"
+                        ]
+                      },
+                      {
+                        "id": "eb7db901-7be0-5191-9cc0-23bb4b8f903d",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "DdosLogEntries",
+                        "type": 1,
+                        "isHiddenWhenLocked": true,
+                        "query": "// Keep only requests processed by the WAF policy the workbook was opened from.\n// If the workbook isn't opened from a WAF policy (for example, a saved copy opened from a resource group), show all requests.\nlet SelectedPolicies = toscalar(print p = dynamic([{Resource}]) | mv-expand p to typeof(string) | where tolower(p) contains \"/providers/microsoft.network/frontdoorwebapplicationfirewallpolicies/\" | summarize make_set(p));\n// The firewall log can record the policy ID in an encoded form (a numeric prefix such as \"74#\", and \"_\" instead of \"/\"),\n// so the logged ID and the workbook policy ID are both normalized before they are compared.\nlet PolicyKey = (s:string) { trim(@\"_\", replace_regex(replace_regex(tolower(s), @\"^[0-9]+#\", \"\"), @\"[^a-z0-9-]\", \"_\")) };\nlet SelectedPolicyKeys = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(PolicyKey(p)));\nlet SelectedPolicyNames = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(tolower(extract(@\"([^/]+)$\", 1, p))));\nlet PolicyMatch = (p:string) { array_length(SelectedPolicies) == 0 or PolicyKey(p) in (SelectedPolicyKeys) or (p !contains \"/\" and trim(@\"_\", tolower(p)) in (SelectedPolicyNames)) };\nlet ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\n// HTTP DDoS rule set entries in the Front Door WAF log. For rules 500100 and 500110, Front Door logs a client IP address\n// the first time it breaches its threshold, not every request the rule acts on. So a row here is a logged client event, not every request the rule acted on. The same IP can be logged more than once.\nlet DdosLogs = AzureDiagnostics\n| where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n| where TimeGenerated {detectionTime}\n| where tostring(column_ifexists(\"ruleName_s\", \"\")) startswith \"Microsoft_HTTPDDoSRuleSet\"\n| where PolicyMatch(tostring(column_ifexists(\"policy_s\", \"\")))\n| extend RuleName = tostring(column_ifexists(\"ruleName_s\", \"\"))\n| extend RuleId = extract(@\"([0-9]+)$\", 1, RuleName)\n| extend Rule = case(RuleId == \"500100\", \"500100 - High rate of client requests\", RuleId == \"500110\", \"500110 - Suspected bots, high request rate\", RuleId == \"500310\", \"500310 - High-volume source geos\", RuleId == \"500320\", \"500320 - Low-volume source geos\", RuleName)\n| extend Action = tostring(column_ifexists(\"action_s\", \"\"))\n| extend ClientIP = tostring(coalesce(column_ifexists(\"clientIP_s\", \"\"), column_ifexists(\"clientIp_s\", \"\")))\n| extend SocketIP = tostring(coalesce(column_ifexists(\"socketIP_s\", \"\"), column_ifexists(\"socketIp_s\", \"\")))\n| extend Host = tolower(tostring(column_ifexists(\"host_s\", \"\")))\n| extend RequestPath = ToPath(tostring(column_ifexists(\"requestUri_s\", \"\")))\n| extend Country = tostring(geo_info_from_ip_address(ClientIP).country)\n| extend Country = iff(isempty(Country), \"Unknown\", Country)\n| project TimeGenerated, RuleId, Rule, Action, ClientIP, SocketIP, Country, Host, RequestPath;\nDdosLogs\n| take 1\n| summarize Rows = count()\n| project Value = iff(Rows > 0, \"yes\", \"no\")",
+                        "crossComponentResources": [
+                          "{Associations}"
+                        ],
+                        "timeContextFromParameter": "detectionTime",
+                        "queryType": 0,
+                        "resourceType": "microsoft.cdn/profiles"
+                      },
+                      {
+                        "id": "cad79f90-9e7c-5cef-bbb1-940d37a2c907",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "DdosLogTime",
+                        "type": 1,
+                        "isHiddenWhenLocked": true,
+                        "query": "// Keep only requests processed by the WAF policy the workbook was opened from.\n// If the workbook isn't opened from a WAF policy (for example, a saved copy opened from a resource group), show all requests.\nlet SelectedPolicies = toscalar(print p = dynamic([{Resource}]) | mv-expand p to typeof(string) | where tolower(p) contains \"/providers/microsoft.network/frontdoorwebapplicationfirewallpolicies/\" | summarize make_set(p));\n// The firewall log can record the policy ID in an encoded form (a numeric prefix such as \"74#\", and \"_\" instead of \"/\"),\n// so the logged ID and the workbook policy ID are both normalized before they are compared.\nlet PolicyKey = (s:string) { trim(@\"_\", replace_regex(replace_regex(tolower(s), @\"^[0-9]+#\", \"\"), @\"[^a-z0-9-]\", \"_\")) };\nlet SelectedPolicyKeys = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(PolicyKey(p)));\nlet SelectedPolicyNames = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(tolower(extract(@\"([^/]+)$\", 1, p))));\nlet PolicyMatch = (p:string) { array_length(SelectedPolicies) == 0 or PolicyKey(p) in (SelectedPolicyKeys) or (p !contains \"/\" and trim(@\"_\", tolower(p)) in (SelectedPolicyNames)) };\nlet ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\n// HTTP DDoS rule set entries in the Front Door WAF log. For rules 500100 and 500110, Front Door logs a client IP address\n// the first time it breaches its threshold, not every request the rule acts on. So a row here is a logged client event, not every request the rule acted on. The same IP can be logged more than once.\nlet DdosLogs = AzureDiagnostics\n| where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n| where TimeGenerated > ago(30d)\n| where tostring(column_ifexists(\"ruleName_s\", \"\")) startswith \"Microsoft_HTTPDDoSRuleSet\"\n| where PolicyMatch(tostring(column_ifexists(\"policy_s\", \"\")))\n| extend RuleName = tostring(column_ifexists(\"ruleName_s\", \"\"))\n| extend RuleId = extract(@\"([0-9]+)$\", 1, RuleName)\n| extend Rule = case(RuleId == \"500100\", \"500100 - High rate of client requests\", RuleId == \"500110\", \"500110 - Suspected bots, high request rate\", RuleId == \"500310\", \"500310 - High-volume source geos\", RuleId == \"500320\", \"500320 - Low-volume source geos\", RuleName)\n| extend Action = tostring(column_ifexists(\"action_s\", \"\"))\n| extend ClientIP = tostring(coalesce(column_ifexists(\"clientIP_s\", \"\"), column_ifexists(\"clientIp_s\", \"\")))\n| extend SocketIP = tostring(coalesce(column_ifexists(\"socketIP_s\", \"\"), column_ifexists(\"socketIp_s\", \"\")))\n| extend Host = tolower(tostring(column_ifexists(\"host_s\", \"\")))\n| extend RequestPath = ToPath(tostring(column_ifexists(\"requestUri_s\", \"\")))\n| extend Country = tostring(geo_info_from_ip_address(ClientIP).country)\n| extend Country = iff(isempty(Country), \"Unknown\", Country)\n| project TimeGenerated, RuleId, Rule, Action, ClientIP, SocketIP, Country, Host, RequestPath;\n// The time filter for the WAF log tables. It's the selected Detection Time. When the selected time range has no\n// HTTP DDoS entries, it's the shortest Detection Time option that includes the latest detection window in the past 30 days.\nlet Selected = \"{DdosLogEntries}\" != \"no\";\nDdosLogs\n| where not(Selected)\n| sort by TimeGenerated asc\n| extend Window = row_window_session(TimeGenerated, 1d, 15m)\n| summarize LatestStart = max(Window)\n| extend Needed = now() - LatestStart + 10m\n| extend Hours = case(isnull(LatestStart), 0, Needed <= 4h, 4, Needed <= 12h, 12, Needed <= 24h, 24, Needed <= 48h, 48, Needed <= 3d, 72, Needed <= 7d, 168, Needed <= 14d, 336, 720)\n| project Value = iff(Hours == 0, \"{detectionTime}\", strcat(\"> ago(\", Hours, \"h)\"))",
+                        "crossComponentResources": [
+                          "{Associations}"
+                        ],
+                        "queryType": 0,
+                        "resourceType": "microsoft.cdn/profiles",
+                        "timeContext": {
+                          "durationMs": 2592000000
+                        }
+                      },
+                      {
+                        "id": "b8dbe1a8-7934-5007-9566-2ed7ce23e510",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "DdosLogScope",
+                        "type": 1,
+                        "isHiddenWhenLocked": true,
+                        "query": "// How the WAF log tables name their time range, from DdosLogTime\nlet LogTime = \"{DdosLogTime}\";\nlet Hours = toint(extract(@\"^> ago\\((\\d+)h\\)$\", 1, LogTime));\nprint Value = case(\"{DdosLogEntries}\" != \"no\", \"the selected time range\", LogTime == \"{detectionTime}\" or isnull(Hours), \"none\", Hours <= 48, strcat(\"the last \", Hours, \" hours\"), strcat(\"the last \", Hours / 24, \" days\"))",
+                        "crossComponentResources": [
+                          "{Associations}"
+                        ],
+                        "timeContextFromParameter": "detectionTime",
+                        "queryType": 0,
+                        "resourceType": "microsoft.cdn/profiles"
+                      },
+                      {
+                        "id": "753e7249-e35a-59c1-b08b-fdc0d63f2b53",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "DdosWafLogs",
+                        "type": 1,
+                        "isHiddenWhenLocked": true,
+                        "query": "AzureDiagnostics\n| where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n| where TimeGenerated {detectionTime}\n| take 1\n| summarize Rows = count()\n| project Value = iff(Rows > 0, \"yes\", \"no\")",
+                        "crossComponentResources": [
+                          "{Associations}"
+                        ],
+                        "timeContextFromParameter": "detectionTime",
+                        "queryType": 0,
+                        "resourceType": "microsoft.cdn/profiles"
+                      },
+                      {
+                        "id": "477df336-e4f6-5e25-be6d-ccf9ada80348",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "DdosAccessLogs",
+                        "type": 1,
+                        "isHiddenWhenLocked": true,
+                        "query": "AzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| take 1\n| summarize Rows = count()\n| project Value = iff(Rows > 0, \"yes\", \"no\")",
+                        "crossComponentResources": [
+                          "{Associations}"
+                        ],
+                        "timeContextFromParameter": "detectionTime",
+                        "queryType": 0,
+                        "resourceType": "microsoft.cdn/profiles"
+                      },
+                      {
+                        "id": "ece72c7c-d512-5f04-9944-2593d3072913",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "DdosWindowStart",
+                        "type": 1,
+                        "isHiddenWhenLocked": true,
+                        "value": "none"
+                      },
+                      {
+                        "id": "756c510b-f717-512d-9c79-36e5926d5f83",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "DdosWindowEnd",
+                        "type": 1,
+                        "isHiddenWhenLocked": true,
+                        "value": "none"
+                      },
+                      {
+                        "id": "ec823681-2f52-5ff6-a3c5-faf443859ecf",
+                        "version": "KqlParameterItem/1.0",
+                        "name": "DdosWindowLabel",
+                        "type": 1,
+                        "isHiddenWhenLocked": true,
+                        "value": "all detections in the selected time range"
+                      }
+                    ]
+                  }
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "**The HTTP DDoS rule set isn't assigned to this WAF policy.** To protect your apps from HTTP floods, open the WAF policy, select **Managed rules** > **Assign**, select the HTTP DDoS rule set, and then select **Save**. Its rules start with the **Log** action, and the rule set needs 24 to 36 hours to learn your traffic before it acts.",
+                    "style": "info"
+                  },
+                  "name": "text - ddos notice not assigned",
+                  "conditionalVisibility": {
+                    "parameterName": "DdosRuleSetState",
+                    "comparison": "isEqualTo",
+                    "value": "Not assigned"
+                  }
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "**The HTTP DDoS rule set needs a Premium WAF policy on Azure Front Door Premium.** This WAF policy uses a different tier, so HTTP DDoS data isn't available.",
+                    "style": "info"
+                  },
+                  "name": "text - ddos notice not available",
+                  "conditionalVisibility": {
+                    "parameterName": "DdosRuleSetState",
+                    "comparison": "isEqualTo",
+                    "value": "Not available"
+                  }
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "**This WAF policy is in Detection mode.** HTTP DDoS rule actions are logged but not enforced, so **Block** and **JSChallenge** in this tab show what the rule set would have done.",
+                    "style": "warning"
+                  },
+                  "name": "text - ddos notice detection",
+                  "conditionalVisibility": {
+                    "parameterName": "DdosPolicyMode",
+                    "comparison": "isEqualTo",
+                    "value": "Detection"
+                  }
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "**No Front Door WAF log data was found for the selected time range.** The metric charts still work. To see detection windows and the client IP addresses the rules acted on, send the **FrontDoorWebApplicationFirewallLog** category of the Front Door profile to a Log Analytics workspace in its diagnostic settings.",
+                    "style": "info"
+                  },
+                  "name": "text - ddos notice no waf logs",
+                  "conditionalVisibility": {
+                    "parameterName": "DdosWafLogs",
+                    "comparison": "isEqualTo",
+                    "value": "no"
+                  }
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "**No HTTP DDoS rule entries were logged in the selected time range, so the WAF log tables below show {DdosLogScope}.** The charts still show the selected time range.",
+                    "style": "info"
+                  },
+                  "name": "text - ddos notice log look-back",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogEntries",
+                      "comparison": "isEqualTo",
+                      "value": "no"
+                    },
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 3,
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "// Keep only requests processed by the WAF policy the workbook was opened from.\n// If the workbook isn't opened from a WAF policy (for example, a saved copy opened from a resource group), show all requests.\nlet SelectedPolicies = toscalar(print p = dynamic([{Resource}]) | mv-expand p to typeof(string) | where tolower(p) contains \"/providers/microsoft.network/frontdoorwebapplicationfirewallpolicies/\" | summarize make_set(p));\n// The firewall log can record the policy ID in an encoded form (a numeric prefix such as \"74#\", and \"_\" instead of \"/\"),\n// so the logged ID and the workbook policy ID are both normalized before they are compared.\nlet PolicyKey = (s:string) { trim(@\"_\", replace_regex(replace_regex(tolower(s), @\"^[0-9]+#\", \"\"), @\"[^a-z0-9-]\", \"_\")) };\nlet SelectedPolicyKeys = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(PolicyKey(p)));\nlet SelectedPolicyNames = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(tolower(extract(@\"([^/]+)$\", 1, p))));\nlet PolicyMatch = (p:string) { array_length(SelectedPolicies) == 0 or PolicyKey(p) in (SelectedPolicyKeys) or (p !contains \"/\" and trim(@\"_\", tolower(p)) in (SelectedPolicyNames)) };\nlet ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\n// HTTP DDoS rule set entries in the Front Door WAF log. For rules 500100 and 500110, Front Door logs a client IP address\n// the first time it breaches its threshold, not every request the rule acts on. So a row here is a logged client event, not every request the rule acted on. The same IP can be logged more than once.\nlet DdosLogs = AzureDiagnostics\n| where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n// The selected time range, or the latest detection when the selected time range has no HTTP DDoS entries (DdosLogTime)\n| where TimeGenerated {DdosLogTime}\n| where tostring(column_ifexists(\"ruleName_s\", \"\")) startswith \"Microsoft_HTTPDDoSRuleSet\"\n| where PolicyMatch(tostring(column_ifexists(\"policy_s\", \"\")))\n| extend RuleName = tostring(column_ifexists(\"ruleName_s\", \"\"))\n| extend RuleId = extract(@\"([0-9]+)$\", 1, RuleName)\n| extend Rule = case(RuleId == \"500100\", \"500100 - High rate of client requests\", RuleId == \"500110\", \"500110 - Suspected bots, high request rate\", RuleId == \"500310\", \"500310 - High-volume source geos\", RuleId == \"500320\", \"500320 - Low-volume source geos\", RuleName)\n| extend Action = tostring(column_ifexists(\"action_s\", \"\"))\n| extend ClientIP = tostring(coalesce(column_ifexists(\"clientIP_s\", \"\"), column_ifexists(\"clientIp_s\", \"\")))\n| extend SocketIP = tostring(coalesce(column_ifexists(\"socketIP_s\", \"\"), column_ifexists(\"socketIp_s\", \"\")))\n| extend Host = tolower(tostring(column_ifexists(\"host_s\", \"\")))\n| extend RequestPath = ToPath(tostring(column_ifexists(\"requestUri_s\", \"\")))\n| extend Country = tostring(geo_info_from_ip_address(ClientIP).country)\n| extend Country = iff(isempty(Country), \"Unknown\", Country)\n| project TimeGenerated, RuleId, Rule, Action, ClientIP, SocketIP, Country, Host, RequestPath;\n// One tile per fact, from the WAF log for the selected time range\nlet Entries = DdosLogs\n| sort by TimeGenerated asc\n| extend Window = row_window_session(TimeGenerated, 1d, 15m);\nlet TopCountry = toscalar(Entries | summarize IPs = dcount(ClientIP) by Country | top 1 by IPs desc | project strcat(Country, \" (\", IPs, \" IPs)\"));\nEntries\n| summarize Windows = dcount(Window), ClientIPs = dcount(ClientIP), LogEntries = count(), Countries = dcount(Country), Rules = strcat_array(array_sort_asc(make_set(RuleId)), \", \"), Latest = max(Window)\n| where LogEntries > 0\n// How long ago the latest window started, so the tile doesn't need a time zone\n| extend AgeMinutes = toint((now() - Latest) / 1m), AgeHours = toint(round((now() - Latest) / 1h)), AgeDays = toint(round((now() - Latest) / 1d))\n| extend Ago = case(AgeMinutes < 1, \"less than a minute ago\", AgeMinutes == 1, \"1 minute ago\", AgeMinutes < 60, strcat(AgeMinutes, \" minutes ago\"), AgeHours == 1, \"1 hour ago\", AgeHours < 48, strcat(AgeHours, \" hours ago\"), strcat(AgeDays, \" days ago\"))\n| project Tiles = pack_array(pack(\"Order\", 1, \"Metric\", \"Detection windows\", \"Value\", Windows, \"Detail\", strcat(\"Latest started \", Ago)), pack(\"Order\", 2, \"Metric\", \"Client IPs\", \"Value\", ClientIPs, \"Detail\", strcat(\"Top: \", TopCountry)), pack(\"Order\", 3, \"Metric\", \"Log entries\", \"Value\", LogEntries, \"Detail\", strcat(\"Rules: \", Rules)), pack(\"Order\", 4, \"Metric\", \"Countries or regions\", \"Value\", Countries, \"Detail\", \"of the client IPs\"))\n| mv-expand Tile = Tiles\n| project Order = toint(Tile.Order), Metric = tostring(Tile.Metric), Value = tolong(Tile.Value), Detail = tostring(Tile.Detail)\n| order by Order asc",
+                    "size": 4,
+                    "showAnalytics": true,
+                    "title": "HTTP DDoS activity in the WAF log for {DdosLogScope}",
+                    "noDataMessage": "No HTTP DDoS rule entries were logged for this WAF policy in the selected time range. The charts below still show what the rule set did.",
+                    "showRefreshButton": true,
+                    "showExportToExcel": true,
+                    "exportToExcelOptions": "all",
+                    "queryType": 0,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "crossComponentResources": [
+                      "{Associations}"
+                    ],
+                    "visualization": "tiles",
+                    "tileSettings": {
+                      "titleContent": {
+                        "columnMatch": "Metric",
+                        "formatter": 1
+                      },
+                      "subtitleContent": {
+                        "columnMatch": "Detail",
+                        "formatter": 1
+                      },
+                      "leftContent": {
+                        "columnMatch": "Value",
+                        "formatter": 12,
+                        "formatOptions": {
+                          "palette": "auto"
+                        },
+                        "numberFormat": {
+                          "unit": 0,
+                          "options": {
+                            "style": "decimal",
+                            "useGrouping": true,
+                            "maximumFractionDigits": 0
+                          }
+                        }
+                      },
+                      "showBorder": true,
+                      "size": "auto"
+                    },
+                    "timeContext": {
+                      "durationMs": 7776000000
+                    }
+                  },
+                  "customWidth": "100",
+                  "name": "query - ddos summary",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "**No HTTP DDoS rule entries were logged for this WAF policy in the selected time range or in the past 30 days.** If the charts show rule actions in this time range, the WAF log has no entries for them, for example because the Log Analytics workspace reached its daily cap.",
+                    "style": "info"
+                  },
+                  "name": "text - ddos notice no entries",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosWafLogs",
+                      "comparison": "isEqualTo",
+                      "value": "yes"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "**Are the logs complete?** Logs can miss requests, for example after the Log Analytics workspace reaches its daily cap. The platform metric counts every client request. The access log count shows how many of them reached the workspace. If it's much lower, or has data for only some of the hours, the log tables in this tab show only part of the activity. The WAF log usually goes to the same workspace, so it can have the same gaps."
+                  },
+                  "name": "text - ddos log completeness",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 10,
+                  "content": {
+                    "chartId": "workbookb11e4524-0cdc-5753-8d7a-1c135ca37593",
+                    "version": "MetricsItem/2.0",
+                    "size": 3,
+                    "chartType": 0,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "metricScope": 0,
+                    "resourceParameter": "Associations",
+                    "resourceIds": [
+                      "{Associations}"
+                    ],
+                    "timeContextFromParameter": "detectionTime",
+                    "timeContext": {
+                      "durationMs": 0
+                    },
+                    "metrics": [
+                      {
+                        "namespace": "microsoft.cdn/profiles",
+                        "metric": "microsoft.cdn/profiles--RequestCount",
+                        "aggregation": 1,
+                        "splitBy": null,
+                        "columnName": "ClientRequests"
+                      }
+                    ],
+                    "title": "Client requests, platform metric (every request)",
+                    "gridFormatType": 1,
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "^(Subscription|[Nn]amespace|[Mm]etric.*|Aggregation|Segment.*|Unit|\\$gen_group)$",
+                          "formatter": 5
+                        },
+                        {
+                          "columnMatch": "^Name$",
+                          "formatter": 13,
+                          "formatOptions": {
+                            "linkTarget": null,
+                            "showIcon": true,
+                            "customColumnWidthSetting": "32ch"
+                          }
+                        },
+                        {
+                          "columnMatch": "^(Value|ClientRequests|microsoft\\.cdn/profiles--RequestCount)$",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "^(Timeline|ClientRequests Timeline|microsoft\\.cdn/profiles--RequestCount Timeline)$",
+                          "formatter": 5
+                        }
+                      ],
+                      "rowLimit": 50,
+                      "labelSettings": [
+                        {
+                          "columnId": "Name",
+                          "label": "Front Door profile"
+                        },
+                        {
+                          "columnId": "Value",
+                          "label": "Client requests"
+                        },
+                        {
+                          "columnId": "ClientRequests",
+                          "label": "Client requests"
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50",
+                  "name": "metric - ddos client requests total",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 3,
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "// Log completeness: the client requests that reached the access log in the selected time range.\n// Compare them with the platform metric next to this table, which counts every client request.\nlet RangeHours = toint((bin({detectionTime:end}, 1h) - bin({detectionTime:start}, 1h)) / 1h) + 1;\nAzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| summarize Requests = count() by Profile = tolower(ResourceId), Hour = bin(TimeGenerated, 1h)\n| summarize Requests = sum(Requests), HoursWithData = count() by Profile\n| extend HoursWithLogs = strcat(tostring(HoursWithData), \" of \", tostring(RangeHours))\n| project Profile, Requests, HoursWithLogs\n| order by Profile asc",
+                    "size": 3,
+                    "showAnalytics": true,
+                    "title": "Client requests in the access log",
+                    "noDataMessage": "No access log data was found for the selected time range. To check log completeness, send the FrontDoorAccessLog category to the Log Analytics workspace.",
+                    "timeContextFromParameter": "detectionTime",
+                    "showRefreshButton": true,
+                    "showExportToExcel": true,
+                    "exportToExcelOptions": "all",
+                    "queryType": 0,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "crossComponentResources": [
+                      "{Associations}"
+                    ],
+                    "visualization": "table",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "Profile",
+                          "formatter": 13,
+                          "formatOptions": {
+                            "linkTarget": null,
+                            "showIcon": true,
+                            "customColumnWidthSetting": "32ch"
+                          }
+                        },
+                        {
+                          "columnMatch": "Requests",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "HoursWithLogs",
+                          "formatter": 1
+                        }
+                      ],
+                      "rowLimit": 50,
+                      "labelSettings": [
+                        {
+                          "columnId": "Profile",
+                          "label": "Front Door profile"
+                        },
+                        {
+                          "columnId": "Requests",
+                          "label": "Requests in the access log"
+                        },
+                        {
+                          "columnId": "HoursWithLogs",
+                          "label": "Hours with log data"
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50",
+                  "name": "query - ddos access log completeness",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "### 1. Did the HTTP DDoS rules check requests?\nThe rule set learns a traffic baseline for each Front Door profile before it acts. Learning takes 24 to 36 hours and needs traffic on at least half of the past seven days. The first table shows, for each Front Door profile, whether HTTP DDoS rules checked requests in the selected time range. **Not seen** doesn't mean the rule set is off: it can mean that no requests reached these rules in that time range."
+                  },
+                  "name": "text - ddos step 1",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 10,
+                  "content": {
+                    "chartId": "workbook31f91aa1-3ae5-5db5-a6b5-5788390496f9",
+                    "version": "MetricsItem/2.0",
+                    "size": 3,
+                    "chartType": 0,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "metricScope": 0,
+                    "resourceParameter": "Associations",
+                    "resourceIds": [
+                      "{Associations}"
+                    ],
+                    "timeContextFromParameter": "detectionTime",
+                    "timeContext": {
+                      "durationMs": 0
+                    },
+                    "metrics": [
+                      {
+                        "namespace": "microsoft.cdn/profiles",
+                        "metric": "microsoft.cdn/profiles--HTTPDDoSRulesetIsActive",
+                        "aggregation": 4,
+                        "splitBy": null,
+                        "columnName": "ReadyToAct"
+                      }
+                    ],
+                    "title": "HTTP DDoS rules checked requests",
+                    "gridFormatType": 1,
+                    "filters": [
+                      {
+                        "id": "1",
+                        "key": "PolicyName",
+                        "operator": 0,
+                        "values": [
+                          "{DdosPolicyName}"
+                        ],
+                        "valueParam": "DdosPolicyName"
+                      }
+                    ],
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "^(Subscription|[Nn]amespace|[Mm]etric.*|Aggregation|Segment.*|Unit|\\$gen_group)$",
+                          "formatter": 5
+                        },
+                        {
+                          "columnMatch": "^Name$",
+                          "formatter": 13,
+                          "formatOptions": {
+                            "linkTarget": null,
+                            "showIcon": true,
+                            "customColumnWidthSetting": "32ch"
+                          }
+                        },
+                        {
+                          "columnMatch": "^(Value|ReadyToAct|microsoft\\.cdn/profiles--HTTPDDoSRulesetIsActive)$",
+                          "formatter": 18,
+                          "formatOptions": {
+                            "thresholdsOptions": "icons",
+                            "customColumnWidthSetting": "34ch",
+                            "thresholdsGrid": [
+                              {
+                                "operator": ">=",
+                                "thresholdValue": "0.995",
+                                "representation": "success",
+                                "text": "In the whole time range"
+                              },
+                              {
+                                "operator": ">",
+                                "thresholdValue": "0",
+                                "representation": "info",
+                                "text": "In part of the time range"
+                              },
+                              {
+                                "operator": "Default",
+                                "thresholdValue": null,
+                                "representation": "info",
+                                "text": "Not seen in this time range"
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "columnMatch": "^(Timeline|ReadyToAct Timeline|microsoft\\.cdn/profiles--HTTPDDoSRulesetIsActive Timeline)$",
+                          "formatter": 5
+                        }
+                      ],
+                      "rowLimit": 50,
+                      "labelSettings": [
+                        {
+                          "columnId": "Name",
+                          "label": "Front Door profile"
+                        },
+                        {
+                          "columnId": "Value",
+                          "label": "Checked requests"
+                        },
+                        {
+                          "columnId": "Timeline",
+                          "label": "Timeline"
+                        },
+                        {
+                          "columnId": "ReadyToAct",
+                          "label": "Checked requests"
+                        },
+                        {
+                          "columnId": "ReadyToAct Timeline",
+                          "label": "Timeline"
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "50",
+                  "name": "metric - ddos ready",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 3,
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "resources\n| where id in~ ({Resource})\n| where type =~ \"microsoft.network/frontdoorwebapplicationfirewallpolicies\"\n| mv-expand RuleSet = properties.managedRules.managedRuleSets\n| where tostring(RuleSet.ruleSetType) =~ \"Microsoft_HTTPDDoSRuleSet\"\n| extend Overrides = tostring(RuleSet.ruleGroupOverrides)\n// Rules without an override use the defaults: Log action, medium sensitivity, enabled\n| extend O500100 = parse_json(extract(@'(\\{[^{}]*\"ruleId\":\"500100\"[^{}]*\\})', 1, Overrides)), O500110 = parse_json(extract(@'(\\{[^{}]*\"ruleId\":\"500110\"[^{}]*\\})', 1, Overrides)), O500310 = parse_json(extract(@'(\\{[^{}]*\"ruleId\":\"500310\"[^{}]*\\})', 1, Overrides)), O500320 = parse_json(extract(@'(\\{[^{}]*\"ruleId\":\"500320\"[^{}]*\\})', 1, Overrides))\n| extend Catalog = dynamic([{\"Id\":\"500100\",\"Name\":\"High rate of client requests\",\"Status\":\"GA\"},{\"Id\":\"500110\",\"Name\":\"Suspected bots, high request rate\",\"Status\":\"GA\"},{\"Id\":\"500310\",\"Name\":\"High-volume source geos\",\"Status\":\"Preview\"},{\"Id\":\"500320\",\"Name\":\"Low-volume source geos\",\"Status\":\"Preview\"}])\n| mv-expand Entry = Catalog\n| extend RuleId = tostring(Entry.Id)\n| extend Override = case(RuleId == \"500100\", O500100, RuleId == \"500110\", O500110, RuleId == \"500310\", O500310, O500320)\n| extend ActionSet = tostring(Override.action), SensitivitySet = tostring(Override.sensitivity), StateSet = tostring(Override.enabledState)\n| project Rule = strcat(RuleId, \" - \", tostring(Entry.Name)), ActsOn = iff(RuleId in (\"500310\", \"500320\"), \"Country or region\", \"Client IP\"), Status = tostring(Entry.Status), Action = iff(isempty(ActionSet), \"Log (default)\", ActionSet), Sensitivity = iff(isempty(SensitivitySet), \"Medium (default)\", SensitivitySet), State = iff(isempty(StateSet), \"Enabled (default)\", StateSet)\n| order by Rule asc",
+                    "size": 1,
+                    "showAnalytics": true,
+                    "title": "HTTP DDoS rules in this WAF policy",
+                    "noDataMessage": "The HTTP DDoS rule set isn't assigned to this WAF policy.",
+                    "showRefreshButton": true,
+                    "showExportToExcel": true,
+                    "exportToExcelOptions": "all",
+                    "queryType": 1,
+                    "resourceType": "microsoft.resourcegraph/resources",
+                    "crossComponentResources": [
+                      "{Resource}"
+                    ],
+                    "visualization": "table",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "Action",
+                          "formatter": 18,
+                          "formatOptions": {
+                            "thresholdsOptions": "icons",
+                            "thresholdsGrid": [
+                              {
+                                "operator": "==",
+                                "thresholdValue": "Block",
+                                "representation": "disabled",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "JSChallenge",
+                                "representation": "warning",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "==",
+                                "thresholdValue": "CAPTCHA",
+                                "representation": "warning",
+                                "text": "{0}{1}"
+                              },
+                              {
+                                "operator": "Default",
+                                "thresholdValue": null,
+                                "representation": "info",
+                                "text": "{0}{1}"
+                              }
+                            ]
+                          }
+                        }
+                      ],
+                      "labelSettings": [
+                        {
+                          "columnId": "Rule",
+                          "label": "Rule"
+                        },
+                        {
+                          "columnId": "ActsOn",
+                          "label": "Acts on"
+                        },
+                        {
+                          "columnId": "Status",
+                          "label": "Status"
+                        },
+                        {
+                          "columnId": "Action",
+                          "label": "Action"
+                        },
+                        {
+                          "columnId": "Sensitivity",
+                          "label": "Sensitivity"
+                        },
+                        {
+                          "columnId": "State",
+                          "label": "State"
+                        }
+                      ]
+                    }
+                  },
+                  "customWidth": "100",
+                  "name": "query - ddos rules",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "### 2. Did the rule set act on traffic?\nThe rules act only when the Front Door profile's total request rate exceeds its learned threshold. The first chart shows when this policy's rules acted. The rule ID is the number at the end of each line's name, and the rules table above shows each rule's name and whether it acts on a client IP or on a country or region. The second chart covers the same time range and shows all client requests to the profile and the requests Front Door sent to your origin. The gap between its two lines is traffic that Front Door answered without the origin, for example blocked, challenged, or cached requests."
+                  },
+                  "name": "text - ddos step 2",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 10,
+                  "content": {
+                    "chartId": "workbookeedadc66-d468-5775-9d4b-18d679be6822",
+                    "version": "MetricsItem/2.0",
+                    "size": 0,
+                    "chartType": 2,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "metricScope": 0,
+                    "resourceParameter": "Associations",
+                    "resourceIds": [
+                      "{Associations}"
+                    ],
+                    "timeContextFromParameter": "detectionTime",
+                    "timeContext": {
+                      "durationMs": 0
+                    },
+                    "metrics": [
+                      {
+                        "namespace": "microsoft.cdn/profiles",
+                        "metric": "microsoft.cdn/profiles--WebApplicationFirewallRequestCount",
+                        "aggregation": 1,
+                        "splitBy": "RuleName",
+                        "splitBySortOrder": -1
+                      }
+                    ],
+                    "title": "Requests acted on, by rule",
+                    "gridSettings": {
+                      "rowLimit": 10000
+                    },
+                    "filters": [
+                      {
+                        "id": "1",
+                        "key": "RuleName",
+                        "operator": 0,
+                        "values": [
+                          "Microsoft_HTTPDDoSRuleSet-1.0-ExcessiveRequests-500100",
+                          "Microsoft_HTTPDDoSRuleSet-1.0-ExcessiveRequests-500110",
+                          "Microsoft_HTTPDDoSRuleSet-1.0-ExcessiveRequests-500310",
+                          "Microsoft_HTTPDDoSRuleSet-1.0-ExcessiveRequests-500320"
+                        ]
+                      },
+                      {
+                        "id": "2",
+                        "key": "PolicyName",
+                        "operator": 0,
+                        "values": [
+                          "{DdosPolicyName}"
+                        ],
+                        "valueParam": "DdosPolicyName"
+                      }
+                    ]
+                  },
+                  "customWidth": "50",
+                  "name": "metric - ddos actions by rule",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 10,
+                  "content": {
+                    "chartId": "workbookd268e82d-8152-5aab-9d2b-4a349336dbba",
+                    "version": "MetricsItem/2.0",
+                    "size": 0,
+                    "chartType": 2,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "metricScope": 0,
+                    "resourceParameter": "Associations",
+                    "resourceIds": [
+                      "{Associations}"
+                    ],
+                    "timeContextFromParameter": "detectionTime",
+                    "timeContext": {
+                      "durationMs": 0
+                    },
+                    "metrics": [
+                      {
+                        "namespace": "microsoft.cdn/profiles",
+                        "metric": "microsoft.cdn/profiles--RequestCount",
+                        "aggregation": 1,
+                        "splitBy": null
+                      },
+                      {
+                        "namespace": "microsoft.cdn/profiles",
+                        "metric": "microsoft.cdn/profiles--OriginRequestCount",
+                        "aggregation": 1,
+                        "splitBy": null
+                      }
+                    ],
+                    "title": "Client requests and requests sent to the origin",
+                    "gridSettings": {
+                      "rowLimit": 10000
+                    }
+                  },
+                  "customWidth": "50",
+                  "name": "metric - ddos client requests",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "### 3. Were requests blocked, challenged, or only logged?\nThe chart counts every request that this policy's HTTP DDoS rules acted on. For rules 500100 and 500110, Front Door logs a client IP address the first time it breaches its threshold. The geo rules, 500310 and 500320, act on traffic from a whole country or region. So the WAF log tables show which client IPs were logged, not every request the rules acted on."
+                  },
+                  "name": "text - ddos step 3",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 10,
+                  "content": {
+                    "chartId": "workbookd68387f5-c0e6-5552-9838-59b1751b251f",
+                    "version": "MetricsItem/2.0",
+                    "size": 0,
+                    "chartType": 2,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "metricScope": 0,
+                    "resourceParameter": "Associations",
+                    "resourceIds": [
+                      "{Associations}"
+                    ],
+                    "timeContextFromParameter": "detectionTime",
+                    "timeContext": {
+                      "durationMs": 0
+                    },
+                    "metrics": [
+                      {
+                        "namespace": "microsoft.cdn/profiles",
+                        "metric": "microsoft.cdn/profiles--WebApplicationFirewallRequestCount",
+                        "aggregation": 1,
+                        "splitBy": "Action",
+                        "splitBySortOrder": -1
+                      }
+                    ],
+                    "title": "Requests acted on, by action",
+                    "gridSettings": {
+                      "rowLimit": 10000
+                    },
+                    "filters": [
+                      {
+                        "id": "1",
+                        "key": "RuleName",
+                        "operator": 0,
+                        "values": [
+                          "Microsoft_HTTPDDoSRuleSet-1.0-ExcessiveRequests-500100",
+                          "Microsoft_HTTPDDoSRuleSet-1.0-ExcessiveRequests-500110",
+                          "Microsoft_HTTPDDoSRuleSet-1.0-ExcessiveRequests-500310",
+                          "Microsoft_HTTPDDoSRuleSet-1.0-ExcessiveRequests-500320"
+                        ]
+                      },
+                      {
+                        "id": "2",
+                        "key": "PolicyName",
+                        "operator": 0,
+                        "values": [
+                          "{DdosPolicyName}"
+                        ],
+                        "valueParam": "DdosPolicyName"
+                      }
+                    ]
+                  },
+                  "customWidth": "50",
+                  "name": "metric - ddos actions by action",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 3,
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "// Keep only requests processed by the WAF policy the workbook was opened from.\n// If the workbook isn't opened from a WAF policy (for example, a saved copy opened from a resource group), show all requests.\nlet SelectedPolicies = toscalar(print p = dynamic([{Resource}]) | mv-expand p to typeof(string) | where tolower(p) contains \"/providers/microsoft.network/frontdoorwebapplicationfirewallpolicies/\" | summarize make_set(p));\n// The firewall log can record the policy ID in an encoded form (a numeric prefix such as \"74#\", and \"_\" instead of \"/\"),\n// so the logged ID and the workbook policy ID are both normalized before they are compared.\nlet PolicyKey = (s:string) { trim(@\"_\", replace_regex(replace_regex(tolower(s), @\"^[0-9]+#\", \"\"), @\"[^a-z0-9-]\", \"_\")) };\nlet SelectedPolicyKeys = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(PolicyKey(p)));\nlet SelectedPolicyNames = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(tolower(extract(@\"([^/]+)$\", 1, p))));\nlet PolicyMatch = (p:string) { array_length(SelectedPolicies) == 0 or PolicyKey(p) in (SelectedPolicyKeys) or (p !contains \"/\" and trim(@\"_\", tolower(p)) in (SelectedPolicyNames)) };\nlet ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\n// HTTP DDoS rule set entries in the Front Door WAF log. For rules 500100 and 500110, Front Door logs a client IP address\n// the first time it breaches its threshold, not every request the rule acts on. So a row here is a logged client event, not every request the rule acted on. The same IP can be logged more than once.\nlet DdosLogs = AzureDiagnostics\n| where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n// The selected time range, or the latest detection when the selected time range has no HTTP DDoS entries (DdosLogTime)\n| where TimeGenerated {DdosLogTime}\n| where tostring(column_ifexists(\"ruleName_s\", \"\")) startswith \"Microsoft_HTTPDDoSRuleSet\"\n| where PolicyMatch(tostring(column_ifexists(\"policy_s\", \"\")))\n| extend RuleName = tostring(column_ifexists(\"ruleName_s\", \"\"))\n| extend RuleId = extract(@\"([0-9]+)$\", 1, RuleName)\n| extend Rule = case(RuleId == \"500100\", \"500100 - High rate of client requests\", RuleId == \"500110\", \"500110 - Suspected bots, high request rate\", RuleId == \"500310\", \"500310 - High-volume source geos\", RuleId == \"500320\", \"500320 - Low-volume source geos\", RuleName)\n| extend Action = tostring(column_ifexists(\"action_s\", \"\"))\n| extend ClientIP = tostring(coalesce(column_ifexists(\"clientIP_s\", \"\"), column_ifexists(\"clientIp_s\", \"\")))\n| extend SocketIP = tostring(coalesce(column_ifexists(\"socketIP_s\", \"\"), column_ifexists(\"socketIp_s\", \"\")))\n| extend Host = tolower(tostring(column_ifexists(\"host_s\", \"\")))\n| extend RequestPath = ToPath(tostring(column_ifexists(\"requestUri_s\", \"\")))\n| extend Country = tostring(geo_info_from_ip_address(ClientIP).country)\n| extend Country = iff(isempty(Country), \"Unknown\", Country)\n| project TimeGenerated, RuleId, Rule, Action, ClientIP, SocketIP, Country, Host, RequestPath;\nDdosLogs\n| summarize ClientIPs = dcount(ClientIP), LoggedEntries = count() by Rule, Action\n| order by ClientIPs desc",
+                    "size": 3,
+                    "showAnalytics": true,
+                    "title": "WAF log entries by rule, for {DdosLogScope}",
+                    "noDataMessage": "No HTTP DDoS rule entries were logged for this WAF policy in the selected time range.",
+                    "showRefreshButton": true,
+                    "showExportToExcel": true,
+                    "exportToExcelOptions": "all",
+                    "queryType": 0,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "crossComponentResources": [
+                      "{Associations}"
+                    ],
+                    "visualization": "table",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "^Rule$",
+                          "formatter": 0,
+                          "formatOptions": {
+                            "customColumnWidthSetting": "36ch"
+                          }
+                        },
+                        {
+                          "columnMatch": "ClientIPs",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "min": 0,
+                            "palette": "redBright"
+                          },
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "LoggedEntries",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        }
+                      ],
+                      "labelSettings": [
+                        {
+                          "columnId": "Rule",
+                          "label": "Rule"
+                        },
+                        {
+                          "columnId": "Action",
+                          "label": "Action"
+                        },
+                        {
+                          "columnId": "ClientIPs",
+                          "label": "Client IPs"
+                        },
+                        {
+                          "columnId": "LoggedEntries",
+                          "label": "Log entries"
+                        }
+                      ]
+                    },
+                    "timeContext": {
+                      "durationMs": 7776000000
+                    }
+                  },
+                  "customWidth": "50",
+                  "name": "query - ddos logged entries by rule",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "### 4. Which clients did the rules act on?\nDetection windows group the WAF log entries, and a new window starts after 15 minutes without entries. Select a window to focus the tables below and the step 5 comparison on it. Windows cover only times that have log data, so if the charts show rule actions with no matching window, the log for that time is missing, for example because the Log Analytics workspace reached its daily cap."
+                  },
+                  "name": "text - ddos step 4",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "### 4. Which clients did the rules act on?\nNo HTTP DDoS rule entries were logged in the selected time range, so there are no detection windows or client IP addresses to show."
+                  },
+                  "name": "text - ddos step 4 no entries",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 3,
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "// Keep only requests processed by the WAF policy the workbook was opened from.\n// If the workbook isn't opened from a WAF policy (for example, a saved copy opened from a resource group), show all requests.\nlet SelectedPolicies = toscalar(print p = dynamic([{Resource}]) | mv-expand p to typeof(string) | where tolower(p) contains \"/providers/microsoft.network/frontdoorwebapplicationfirewallpolicies/\" | summarize make_set(p));\n// The firewall log can record the policy ID in an encoded form (a numeric prefix such as \"74#\", and \"_\" instead of \"/\"),\n// so the logged ID and the workbook policy ID are both normalized before they are compared.\nlet PolicyKey = (s:string) { trim(@\"_\", replace_regex(replace_regex(tolower(s), @\"^[0-9]+#\", \"\"), @\"[^a-z0-9-]\", \"_\")) };\nlet SelectedPolicyKeys = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(PolicyKey(p)));\nlet SelectedPolicyNames = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(tolower(extract(@\"([^/]+)$\", 1, p))));\nlet PolicyMatch = (p:string) { array_length(SelectedPolicies) == 0 or PolicyKey(p) in (SelectedPolicyKeys) or (p !contains \"/\" and trim(@\"_\", tolower(p)) in (SelectedPolicyNames)) };\nlet ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\n// HTTP DDoS rule set entries in the Front Door WAF log. For rules 500100 and 500110, Front Door logs a client IP address\n// the first time it breaches its threshold, not every request the rule acts on. So a row here is a logged client event, not every request the rule acted on. The same IP can be logged more than once.\nlet DdosLogs = AzureDiagnostics\n| where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n// The selected time range, or the latest detection when the selected time range has no HTTP DDoS entries (DdosLogTime)\n| where TimeGenerated {DdosLogTime}\n| where tostring(column_ifexists(\"ruleName_s\", \"\")) startswith \"Microsoft_HTTPDDoSRuleSet\"\n| where PolicyMatch(tostring(column_ifexists(\"policy_s\", \"\")))\n| extend RuleName = tostring(column_ifexists(\"ruleName_s\", \"\"))\n| extend RuleId = extract(@\"([0-9]+)$\", 1, RuleName)\n| extend Rule = case(RuleId == \"500100\", \"500100 - High rate of client requests\", RuleId == \"500110\", \"500110 - Suspected bots, high request rate\", RuleId == \"500310\", \"500310 - High-volume source geos\", RuleId == \"500320\", \"500320 - Low-volume source geos\", RuleName)\n| extend Action = tostring(column_ifexists(\"action_s\", \"\"))\n| extend ClientIP = tostring(coalesce(column_ifexists(\"clientIP_s\", \"\"), column_ifexists(\"clientIp_s\", \"\")))\n| extend SocketIP = tostring(coalesce(column_ifexists(\"socketIP_s\", \"\"), column_ifexists(\"socketIp_s\", \"\")))\n| extend Host = tolower(tostring(column_ifexists(\"host_s\", \"\")))\n| extend RequestPath = ToPath(tostring(column_ifexists(\"requestUri_s\", \"\")))\n| extend Country = tostring(geo_info_from_ip_address(ClientIP).country)\n| extend Country = iff(isempty(Country), \"Unknown\", Country)\n| project TimeGenerated, RuleId, Rule, Action, ClientIP, SocketIP, Country, Host, RequestPath;\n// Group the log entries into detection windows: a new window starts after 15 minutes without new entries\nlet Entries = DdosLogs\n| sort by TimeGenerated asc\n| extend Window = row_window_session(TimeGenerated, 1d, 15m);\nlet TopCountry = Entries\n| summarize IPs = dcount(ClientIP) by Window, Country\n| summarize arg_max(IPs, Country) by Window\n| project Window, TopCountry = strcat(Country, \" (\", IPs, \" IPs)\");\nEntries\n| summarize Start = min(TimeGenerated), End = max(TimeGenerated), ClientIPs = dcount(ClientIP), LoggedEntries = count(), Rules = strcat_array(array_sort_asc(make_set(RuleId)), \", \"), Actions = strcat_array(array_sort_asc(make_set(Action)), \", \") by Window\n| join kind=leftouter TopCountry on Window\n| extend Minutes = round((End - Start) / 1m, 1)\n| extend WindowStart = tostring(Start), WindowEnd = tostring(End), WindowLabel = \"the selected detection window\"\n| project Start, End, Minutes, Rules, Actions, ClientIPs, LoggedEntries, TopCountry, WindowStart, WindowEnd, WindowLabel\n| order by Start desc",
+                    "size": 3,
+                    "showAnalytics": true,
+                    "title": "Detection windows from the WAF log in {DdosLogScope} (select one to focus the tables below)",
+                    "noDataMessage": "No HTTP DDoS rule entries were logged for this WAF policy in the selected time range.",
+                    "showRefreshButton": true,
+                    "showExportToExcel": true,
+                    "exportToExcelOptions": "all",
+                    "queryType": 0,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "crossComponentResources": [
+                      "{Associations}"
+                    ],
+                    "visualization": "table",
+                    "exportMultipleValues": false,
+                    "exportedParameters": [
+                      {
+                        "fieldName": "WindowStart",
+                        "parameterName": "DdosWindowStart",
+                        "parameterType": 1,
+                        "quote": "",
+                        "defaultValue": "none"
+                      },
+                      {
+                        "fieldName": "WindowEnd",
+                        "parameterName": "DdosWindowEnd",
+                        "parameterType": 1,
+                        "quote": "",
+                        "defaultValue": "none"
+                      },
+                      {
+                        "fieldName": "WindowLabel",
+                        "parameterName": "DdosWindowLabel",
+                        "parameterType": 1,
+                        "quote": "",
+                        "defaultValue": "all detections in the selected time range"
+                      }
+                    ],
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "WindowStart",
+                          "formatter": 5
+                        },
+                        {
+                          "columnMatch": "WindowEnd",
+                          "formatter": 5
+                        },
+                        {
+                          "columnMatch": "WindowLabel",
+                          "formatter": 5
+                        },
+                        {
+                          "columnMatch": "ClientIPs",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "min": 0,
+                            "palette": "redBright"
+                          },
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "LoggedEntries",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "Start",
+                          "formatter": 6,
+                          "dateFormat": {
+                            "showUtcTime": null,
+                            "formatName": "shortDateTimeNoMsPattern"
+                          }
+                        },
+                        {
+                          "columnMatch": "End",
+                          "formatter": 6,
+                          "dateFormat": {
+                            "showUtcTime": null,
+                            "formatName": "shortDateTimeNoMsPattern"
+                          }
+                        }
+                      ],
+                      "rowLimit": 500,
+                      "filter": true,
+                      "labelSettings": [
+                        {
+                          "columnId": "Start",
+                          "label": "Start"
+                        },
+                        {
+                          "columnId": "End",
+                          "label": "Last entry"
+                        },
+                        {
+                          "columnId": "Minutes",
+                          "label": "Minutes"
+                        },
+                        {
+                          "columnId": "Rules",
+                          "label": "Rules"
+                        },
+                        {
+                          "columnId": "Actions",
+                          "label": "Actions"
+                        },
+                        {
+                          "columnId": "ClientIPs",
+                          "label": "Client IPs"
+                        },
+                        {
+                          "columnId": "LoggedEntries",
+                          "label": "Log entries"
+                        },
+                        {
+                          "columnId": "TopCountry",
+                          "label": "Top country or region"
+                        }
+                      ]
+                    },
+                    "timeContext": {
+                      "durationMs": 7776000000
+                    }
+                  },
+                  "customWidth": "100",
+                  "name": "query - ddos detection windows",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "Showing all detections in {DdosLogScope}. The country or region comes from the client IP address. The geo rules can also affect legitimate users in a country or region."
+                  },
+                  "name": "text - ddos window focus",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosWindowStart",
+                      "comparison": "isEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "Showing the selected detection window. The country or region comes from the client IP address. The geo rules can also affect legitimate users in a country or region."
+                  },
+                  "name": "text - ddos window focus selected",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosWindowStart",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 3,
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "// Keep only requests processed by the WAF policy the workbook was opened from.\n// If the workbook isn't opened from a WAF policy (for example, a saved copy opened from a resource group), show all requests.\nlet SelectedPolicies = toscalar(print p = dynamic([{Resource}]) | mv-expand p to typeof(string) | where tolower(p) contains \"/providers/microsoft.network/frontdoorwebapplicationfirewallpolicies/\" | summarize make_set(p));\n// The firewall log can record the policy ID in an encoded form (a numeric prefix such as \"74#\", and \"_\" instead of \"/\"),\n// so the logged ID and the workbook policy ID are both normalized before they are compared.\nlet PolicyKey = (s:string) { trim(@\"_\", replace_regex(replace_regex(tolower(s), @\"^[0-9]+#\", \"\"), @\"[^a-z0-9-]\", \"_\")) };\nlet SelectedPolicyKeys = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(PolicyKey(p)));\nlet SelectedPolicyNames = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(tolower(extract(@\"([^/]+)$\", 1, p))));\nlet PolicyMatch = (p:string) { array_length(SelectedPolicies) == 0 or PolicyKey(p) in (SelectedPolicyKeys) or (p !contains \"/\" and trim(@\"_\", tolower(p)) in (SelectedPolicyNames)) };\nlet ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\n// HTTP DDoS rule set entries in the Front Door WAF log. For rules 500100 and 500110, Front Door logs a client IP address\n// the first time it breaches its threshold, not every request the rule acts on. So a row here is a logged client event, not every request the rule acted on. The same IP can be logged more than once.\nlet DdosLogs = AzureDiagnostics\n| where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n// The selected time range, or the latest detection when the selected time range has no HTTP DDoS entries (DdosLogTime)\n| where TimeGenerated {DdosLogTime}\n| where tostring(column_ifexists(\"ruleName_s\", \"\")) startswith \"Microsoft_HTTPDDoSRuleSet\"\n| where PolicyMatch(tostring(column_ifexists(\"policy_s\", \"\")))\n| extend RuleName = tostring(column_ifexists(\"ruleName_s\", \"\"))\n| extend RuleId = extract(@\"([0-9]+)$\", 1, RuleName)\n| extend Rule = case(RuleId == \"500100\", \"500100 - High rate of client requests\", RuleId == \"500110\", \"500110 - Suspected bots, high request rate\", RuleId == \"500310\", \"500310 - High-volume source geos\", RuleId == \"500320\", \"500320 - Low-volume source geos\", RuleName)\n| extend Action = tostring(column_ifexists(\"action_s\", \"\"))\n| extend ClientIP = tostring(coalesce(column_ifexists(\"clientIP_s\", \"\"), column_ifexists(\"clientIp_s\", \"\")))\n| extend SocketIP = tostring(coalesce(column_ifexists(\"socketIP_s\", \"\"), column_ifexists(\"socketIp_s\", \"\")))\n| extend Host = tolower(tostring(column_ifexists(\"host_s\", \"\")))\n| extend RequestPath = ToPath(tostring(column_ifexists(\"requestUri_s\", \"\")))\n| extend Country = tostring(geo_info_from_ip_address(ClientIP).country)\n| extend Country = iff(isempty(Country), \"Unknown\", Country)\n| project TimeGenerated, RuleId, Rule, Action, ClientIP, SocketIP, Country, Host, RequestPath;\n// The detection window selected in step 2 (\"none\" = the whole time range)\nlet WinStart = todatetime(\"{DdosWindowStart}\");\nlet WinEnd = todatetime(\"{DdosWindowEnd}\");\nlet InWindow = (t:datetime) { isnull(WinStart) or isnull(WinEnd) or (t >= WinStart and t <= WinEnd) };\nlet ByCountry = DdosLogs\n| where InWindow(TimeGenerated)\n| summarize ClientIPs = dcount(ClientIP) by Country;\nlet Total = toscalar(ByCountry | summarize sum(ClientIPs));\nByCountry\n| extend Share = strcat(tostring(round(100.0 * ClientIPs / Total, 1)), \"%\")\n| top 10 by ClientIPs desc",
+                    "size": 3,
+                    "showAnalytics": true,
+                    "title": "Client IPs by country or region",
+                    "noDataMessage": "No HTTP DDoS rule entries were logged for this selection.",
+                    "showRefreshButton": true,
+                    "showExportToExcel": true,
+                    "exportToExcelOptions": "all",
+                    "queryType": 0,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "crossComponentResources": [
+                      "{Associations}"
+                    ],
+                    "visualization": "table",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "ClientIPs",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "min": 0,
+                            "palette": "redBright"
+                          },
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        }
+                      ],
+                      "labelSettings": [
+                        {
+                          "columnId": "Country",
+                          "label": "Country or region"
+                        },
+                        {
+                          "columnId": "ClientIPs",
+                          "label": "Client IPs"
+                        },
+                        {
+                          "columnId": "Share",
+                          "label": "Share"
+                        }
+                      ]
+                    },
+                    "timeContext": {
+                      "durationMs": 7776000000
+                    }
+                  },
+                  "customWidth": "33",
+                  "name": "query - ddos client ips by country",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 3,
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "// Keep only requests processed by the WAF policy the workbook was opened from.\n// If the workbook isn't opened from a WAF policy (for example, a saved copy opened from a resource group), show all requests.\nlet SelectedPolicies = toscalar(print p = dynamic([{Resource}]) | mv-expand p to typeof(string) | where tolower(p) contains \"/providers/microsoft.network/frontdoorwebapplicationfirewallpolicies/\" | summarize make_set(p));\n// The firewall log can record the policy ID in an encoded form (a numeric prefix such as \"74#\", and \"_\" instead of \"/\"),\n// so the logged ID and the workbook policy ID are both normalized before they are compared.\nlet PolicyKey = (s:string) { trim(@\"_\", replace_regex(replace_regex(tolower(s), @\"^[0-9]+#\", \"\"), @\"[^a-z0-9-]\", \"_\")) };\nlet SelectedPolicyKeys = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(PolicyKey(p)));\nlet SelectedPolicyNames = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(tolower(extract(@\"([^/]+)$\", 1, p))));\nlet PolicyMatch = (p:string) { array_length(SelectedPolicies) == 0 or PolicyKey(p) in (SelectedPolicyKeys) or (p !contains \"/\" and trim(@\"_\", tolower(p)) in (SelectedPolicyNames)) };\nlet ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\n// HTTP DDoS rule set entries in the Front Door WAF log. For rules 500100 and 500110, Front Door logs a client IP address\n// the first time it breaches its threshold, not every request the rule acts on. So a row here is a logged client event, not every request the rule acted on. The same IP can be logged more than once.\nlet DdosLogs = AzureDiagnostics\n| where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n// The selected time range, or the latest detection when the selected time range has no HTTP DDoS entries (DdosLogTime)\n| where TimeGenerated {DdosLogTime}\n| where tostring(column_ifexists(\"ruleName_s\", \"\")) startswith \"Microsoft_HTTPDDoSRuleSet\"\n| where PolicyMatch(tostring(column_ifexists(\"policy_s\", \"\")))\n| extend RuleName = tostring(column_ifexists(\"ruleName_s\", \"\"))\n| extend RuleId = extract(@\"([0-9]+)$\", 1, RuleName)\n| extend Rule = case(RuleId == \"500100\", \"500100 - High rate of client requests\", RuleId == \"500110\", \"500110 - Suspected bots, high request rate\", RuleId == \"500310\", \"500310 - High-volume source geos\", RuleId == \"500320\", \"500320 - Low-volume source geos\", RuleName)\n| extend Action = tostring(column_ifexists(\"action_s\", \"\"))\n| extend ClientIP = tostring(coalesce(column_ifexists(\"clientIP_s\", \"\"), column_ifexists(\"clientIp_s\", \"\")))\n| extend SocketIP = tostring(coalesce(column_ifexists(\"socketIP_s\", \"\"), column_ifexists(\"socketIp_s\", \"\")))\n| extend Host = tolower(tostring(column_ifexists(\"host_s\", \"\")))\n| extend RequestPath = ToPath(tostring(column_ifexists(\"requestUri_s\", \"\")))\n| extend Country = tostring(geo_info_from_ip_address(ClientIP).country)\n| extend Country = iff(isempty(Country), \"Unknown\", Country)\n| project TimeGenerated, RuleId, Rule, Action, ClientIP, SocketIP, Country, Host, RequestPath;\n// The detection window selected in step 2 (\"none\" = the whole time range)\nlet WinStart = todatetime(\"{DdosWindowStart}\");\nlet WinEnd = todatetime(\"{DdosWindowEnd}\");\nlet InWindow = (t:datetime) { isnull(WinStart) or isnull(WinEnd) or (t >= WinStart and t <= WinEnd) };\nDdosLogs\n| where InWindow(TimeGenerated)\n| summarize ClientIPs = dcount(ClientIP), LoggedEntries = count() by Host, RequestPath\n| top 50 by ClientIPs desc",
+                    "size": 3,
+                    "showAnalytics": true,
+                    "title": "Hosts and paths in the WAF log entries",
+                    "noDataMessage": "No HTTP DDoS rule entries were logged for this selection.",
+                    "showRefreshButton": true,
+                    "showExportToExcel": true,
+                    "exportToExcelOptions": "all",
+                    "queryType": 0,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "crossComponentResources": [
+                      "{Associations}"
+                    ],
+                    "visualization": "table",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "ClientIPs",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "min": 0,
+                            "palette": "redBright"
+                          },
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "LoggedEntries",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        }
+                      ],
+                      "rowLimit": 50,
+                      "filter": true,
+                      "labelSettings": [
+                        {
+                          "columnId": "Host",
+                          "label": "Host"
+                        },
+                        {
+                          "columnId": "RequestPath",
+                          "label": "Path"
+                        },
+                        {
+                          "columnId": "ClientIPs",
+                          "label": "Client IPs"
+                        },
+                        {
+                          "columnId": "LoggedEntries",
+                          "label": "Log entries"
+                        }
+                      ]
+                    },
+                    "timeContext": {
+                      "durationMs": 7776000000
+                    }
+                  },
+                  "customWidth": "67",
+                  "name": "query - ddos targeted hosts and paths",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 3,
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "// Keep only requests processed by the WAF policy the workbook was opened from.\n// If the workbook isn't opened from a WAF policy (for example, a saved copy opened from a resource group), show all requests.\nlet SelectedPolicies = toscalar(print p = dynamic([{Resource}]) | mv-expand p to typeof(string) | where tolower(p) contains \"/providers/microsoft.network/frontdoorwebapplicationfirewallpolicies/\" | summarize make_set(p));\n// The firewall log can record the policy ID in an encoded form (a numeric prefix such as \"74#\", and \"_\" instead of \"/\"),\n// so the logged ID and the workbook policy ID are both normalized before they are compared.\nlet PolicyKey = (s:string) { trim(@\"_\", replace_regex(replace_regex(tolower(s), @\"^[0-9]+#\", \"\"), @\"[^a-z0-9-]\", \"_\")) };\nlet SelectedPolicyKeys = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(PolicyKey(p)));\nlet SelectedPolicyNames = toscalar(print p = SelectedPolicies | mv-expand p to typeof(string) | summarize make_set(tolower(extract(@\"([^/]+)$\", 1, p))));\nlet PolicyMatch = (p:string) { array_length(SelectedPolicies) == 0 or PolicyKey(p) in (SelectedPolicyKeys) or (p !contains \"/\" and trim(@\"_\", tolower(p)) in (SelectedPolicyNames)) };\nlet ToPathQuery = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\n// HTTP DDoS rule set entries in the Front Door WAF log. For rules 500100 and 500110, Front Door logs a client IP address\n// the first time it breaches its threshold, not every request the rule acts on. So a row here is a logged client event, not every request the rule acted on. The same IP can be logged more than once.\nlet DdosLogs = AzureDiagnostics\n| where Category =~ \"FrontDoorWebApplicationFirewallLog\"\n// The selected time range, or the latest detection when the selected time range has no HTTP DDoS entries (DdosLogTime)\n| where TimeGenerated {DdosLogTime}\n| where tostring(column_ifexists(\"ruleName_s\", \"\")) startswith \"Microsoft_HTTPDDoSRuleSet\"\n| where PolicyMatch(tostring(column_ifexists(\"policy_s\", \"\")))\n| extend RuleName = tostring(column_ifexists(\"ruleName_s\", \"\"))\n| extend RuleId = extract(@\"([0-9]+)$\", 1, RuleName)\n| extend Rule = case(RuleId == \"500100\", \"500100 - High rate of client requests\", RuleId == \"500110\", \"500110 - Suspected bots, high request rate\", RuleId == \"500310\", \"500310 - High-volume source geos\", RuleId == \"500320\", \"500320 - Low-volume source geos\", RuleName)\n| extend Action = tostring(column_ifexists(\"action_s\", \"\"))\n| extend ClientIP = tostring(coalesce(column_ifexists(\"clientIP_s\", \"\"), column_ifexists(\"clientIp_s\", \"\")))\n| extend SocketIP = tostring(coalesce(column_ifexists(\"socketIP_s\", \"\"), column_ifexists(\"socketIp_s\", \"\")))\n| extend Host = tolower(tostring(column_ifexists(\"host_s\", \"\")))\n| extend RequestPath = ToPath(tostring(column_ifexists(\"requestUri_s\", \"\")))\n| extend Country = tostring(geo_info_from_ip_address(ClientIP).country)\n| extend Country = iff(isempty(Country), \"Unknown\", Country)\n| project TimeGenerated, RuleId, Rule, Action, ClientIP, SocketIP, Country, Host, RequestPath;\n// The detection window selected in step 2 (\"none\" = the whole time range)\nlet WinStart = todatetime(\"{DdosWindowStart}\");\nlet WinEnd = todatetime(\"{DdosWindowEnd}\");\nlet InWindow = (t:datetime) { isnull(WinStart) or isnull(WinEnd) or (t >= WinStart and t <= WinEnd) };\nDdosLogs\n| where InWindow(TimeGenerated)\n| summarize LoggedEntries = count(), FirstSeen = min(TimeGenerated), LastSeen = max(TimeGenerated), DaysSeen = dcount(startofday(TimeGenerated)), Rules = strcat_array(array_sort_asc(make_set(RuleId)), \", \"), Actions = strcat_array(array_sort_asc(make_set(Action)), \", \"), Hosts = dcount(Host), ExamplePath = take_any(RequestPath), OtherSocketIPs = make_set_if(SocketIP, isnotempty(SocketIP) and SocketIP != ClientIP, 3) by ClientIP, Country\n// A socket IP that differs from the client IP means the client IP came from the X-Forwarded-For header\n| extend SocketIP = strcat_array(OtherSocketIPs, \", \")\n| project ClientIP, Country, Rules, Actions, LoggedEntries, DaysSeen, FirstSeen, LastSeen, Hosts, ExamplePath, SocketIP\n| top 200 by LoggedEntries desc",
+                    "size": 0,
+                    "showAnalytics": true,
+                    "title": "Client IP addresses in the WAF log (top 200)",
+                    "noDataMessage": "No HTTP DDoS rule entries were logged for this selection.",
+                    "showRefreshButton": true,
+                    "showExportToExcel": true,
+                    "exportToExcelOptions": "all",
+                    "queryType": 0,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "crossComponentResources": [
+                      "{Associations}"
+                    ],
+                    "visualization": "table",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "LoggedEntries",
+                          "formatter": 4,
+                          "formatOptions": {
+                            "min": 0,
+                            "palette": "redBright"
+                          },
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "SocketIP",
+                          "formatter": 0,
+                          "formatOptions": {
+                            "customColumnWidthSetting": "26ch"
+                          }
+                        },
+                        {
+                          "columnMatch": "FirstSeen",
+                          "formatter": 6,
+                          "dateFormat": {
+                            "showUtcTime": null,
+                            "formatName": "shortDateTimeNoMsPattern"
+                          }
+                        },
+                        {
+                          "columnMatch": "LastSeen",
+                          "formatter": 6,
+                          "dateFormat": {
+                            "showUtcTime": null,
+                            "formatName": "shortDateTimeNoMsPattern"
+                          }
+                        }
+                      ],
+                      "rowLimit": 200,
+                      "filter": true,
+                      "labelSettings": [
+                        {
+                          "columnId": "ClientIP",
+                          "label": "Client IP"
+                        },
+                        {
+                          "columnId": "Country",
+                          "label": "Country or region"
+                        },
+                        {
+                          "columnId": "Rules",
+                          "label": "Rules"
+                        },
+                        {
+                          "columnId": "Actions",
+                          "label": "Actions"
+                        },
+                        {
+                          "columnId": "LoggedEntries",
+                          "label": "Log entries"
+                        },
+                        {
+                          "columnId": "DaysSeen",
+                          "label": "Days seen"
+                        },
+                        {
+                          "columnId": "FirstSeen",
+                          "label": "First entry"
+                        },
+                        {
+                          "columnId": "LastSeen",
+                          "label": "Last entry"
+                        },
+                        {
+                          "columnId": "Hosts",
+                          "label": "Hosts"
+                        },
+                        {
+                          "columnId": "ExamplePath",
+                          "label": "Example path"
+                        },
+                        {
+                          "columnId": "SocketIP",
+                          "label": "Socket IP (if different)"
+                        }
+                      ]
+                    },
+                    "timeContext": {
+                      "durationMs": 7776000000
+                    }
+                  },
+                  "customWidth": "100",
+                  "name": "query - ddos logged client ips",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "### 5. How did your origin hold up?\nThese charts cover all traffic on the Front Door profile over the whole time range, even when a detection window is selected. The first chart groups your origin's responses by status, such as 2XX or 5XX. Requests that the WAF blocked never reach your origin, so they aren't in it. The second chart shows the share of all client requests that got a 5xx response, and the third compares your origin's response time with Front Door's end-to-end time. If origin requests, latency, and errors stayed steady while the rule set acted, the origin showed no sign of impact."
+                  },
+                  "name": "text - ddos step 5",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 10,
+                  "content": {
+                    "chartId": "workbookd935d7c3-e4e6-5a76-b73e-d273230e0872",
+                    "version": "MetricsItem/2.0",
+                    "size": 0,
+                    "chartType": 2,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "metricScope": 0,
+                    "resourceParameter": "Associations",
+                    "resourceIds": [
+                      "{Associations}"
+                    ],
+                    "timeContextFromParameter": "detectionTime",
+                    "timeContext": {
+                      "durationMs": 0
+                    },
+                    "metrics": [
+                      {
+                        "namespace": "microsoft.cdn/profiles",
+                        "metric": "microsoft.cdn/profiles--OriginRequestCount",
+                        "aggregation": 1,
+                        "splitBy": "HttpStatusGroup",
+                        "splitBySortOrder": -1
+                      }
+                    ],
+                    "title": "Requests to your origin, by response status group",
+                    "gridSettings": {
+                      "rowLimit": 10000
+                    }
+                  },
+                  "customWidth": "50",
+                  "name": "metric - ddos origin requests",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 10,
+                  "content": {
+                    "chartId": "workbook5584135c-e78c-5149-afa7-4733c5e02300",
+                    "version": "MetricsItem/2.0",
+                    "size": 0,
+                    "chartType": 2,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "metricScope": 0,
+                    "resourceParameter": "Associations",
+                    "resourceIds": [
+                      "{Associations}"
+                    ],
+                    "timeContextFromParameter": "detectionTime",
+                    "timeContext": {
+                      "durationMs": 0
+                    },
+                    "metrics": [
+                      {
+                        "namespace": "microsoft.cdn/profiles",
+                        "metric": "microsoft.cdn/profiles--Percentage5XX",
+                        "aggregation": 4,
+                        "splitBy": null
+                      }
+                    ],
+                    "title": "Client responses with 5xx status (average %)",
+                    "gridSettings": {
+                      "rowLimit": 10000
+                    }
+                  },
+                  "customWidth": "50",
+                  "name": "metric - ddos 5xx",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 10,
+                  "content": {
+                    "chartId": "workbook18a2b16a-1f88-5de4-9e15-68afd8f77e4d",
+                    "version": "MetricsItem/2.0",
+                    "size": 0,
+                    "chartType": 2,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "metricScope": 0,
+                    "resourceParameter": "Associations",
+                    "resourceIds": [
+                      "{Associations}"
+                    ],
+                    "timeContextFromParameter": "detectionTime",
+                    "timeContext": {
+                      "durationMs": 0
+                    },
+                    "metrics": [
+                      {
+                        "namespace": "microsoft.cdn/profiles",
+                        "metric": "microsoft.cdn/profiles--OriginLatency",
+                        "aggregation": 4,
+                        "splitBy": null
+                      },
+                      {
+                        "namespace": "microsoft.cdn/profiles",
+                        "metric": "microsoft.cdn/profiles--TotalLatency",
+                        "aggregation": 4,
+                        "splitBy": null
+                      }
+                    ],
+                    "title": "Origin and Front Door end-to-end latency (average, ms)",
+                    "gridSettings": {
+                      "rowLimit": 10000
+                    }
+                  },
+                  "customWidth": "100",
+                  "name": "metric - ddos latency",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "Select a detection window in step 4 to compare origin errors and response times before, during, and after it. This comparison uses the Front Door access log.",
+                    "style": "info"
+                  },
+                  "name": "text - ddos select window hint",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosWindowStart",
+                      "comparison": "isEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "**No Front Door access log data was found for the selected time range.** To compare origin errors and response times before, during, and after an attack, also send the **FrontDoorAccessLog** category to the Log Analytics workspace.",
+                    "style": "info"
+                  },
+                  "name": "text - ddos notice no access logs",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosAccessLogs",
+                      "comparison": "isEqualTo",
+                      "value": "no"
+                    },
+                    {
+                      "parameterName": "DdosWindowStart",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "Each period has the same length as the window. **Log coverage** shows how much of each period has access log data, and requests per minute uses only that part."
+                  },
+                  "name": "text - ddos compare note",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosWindowStart",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 3,
+                  "content": {
+                    "version": "KqlItem/1.0",
+                    "query": "// Compare the selected detection window with the same length of time before and after it (whole Front Door profile).\n// Log coverage is the part of each period that has access log data. Requests per minute uses only that part,\n// so a gap in the log (for example, after the workspace reaches a daily cap) doesn't distort the comparison.\n// This query has its own time range, so the Detection Time range doesn't cut off the period before the window.\nlet WinStart = todatetime(\"{DdosWindowStart}\");\nlet WinEnd = todatetime(\"{DdosWindowEnd}\");\nlet Length = max_of(WinEnd - WinStart, 5m);\nlet BeforeStart = WinStart - Length;\nlet DuringEnd = WinStart + Length;\nlet AfterEnd = DuringEnd + Length;\nlet Periods = datatable(Period:string, Order:int)[\"Before\", 1, \"During\", 2, \"After\", 3]\n| extend From = case(Period == \"Before\", BeforeStart, Period == \"During\", WinStart, DuringEnd), To = case(Period == \"Before\", WinStart, Period == \"During\", DuringEnd, AfterEnd);\nlet Stats = AzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated >= BeforeStart and TimeGenerated < AfterEnd\n| extend Period = case(TimeGenerated < WinStart, \"Before\", TimeGenerated < DuringEnd, \"During\", \"After\")\n| extend Status = tostring(column_ifexists(\"httpStatusCode_s\", \"\"))\n| extend ErrorInfo = tostring(coalesce(column_ifexists(\"errorInfo_s\", \"\"), column_ifexists(\"ErrorInfo_s\", \"\")))\n| extend TimeTakenSec = todouble(column_ifexists(\"timeTaken_s\", \"\"))\n| extend ClientIP = tostring(coalesce(column_ifexists(\"clientIp_s\", \"\"), column_ifexists(\"clientIP_s\", \"\")))\n| summarize Requests = count(), FirstLog = min(TimeGenerated), LastLog = max(TimeGenerated), ClientIPs = dcount(ClientIP), Status403 = countif(Status == \"403\"), OriginTimeouts = countif(Status == \"0\" or ErrorInfo has \"OriginTimeout\"), ClientClosed499 = countif(Status == \"499\"), ServerErrors5xx = countif(Status startswith \"5\"), P95TimeTakenMs = round(percentile(TimeTakenSec, 95) * 1000, 0) by Period;\nPeriods\n| join kind=leftouter Stats on Period\n// A period that isn't over yet ends now, and a period that hasn't started yet isn't shown\n| extend To = min_of(To, now())\n| extend PeriodMinutes = (To - From) / 1m\n| where PeriodMinutes > 0\n| extend LoggedMinutes = iff(isnull(Requests), real(null), max_of((LastLog - FirstLog) / 1m, 1.0))\n| extend LogCoverage = iff(isnull(Requests), \"0%\", strcat(tostring(toint(round(min_of(100.0, 100.0 * LoggedMinutes / PeriodMinutes), 0))), \"%\"))\n| extend RequestsPerMinute = round(Requests / LoggedMinutes, 0)\n| order by Order asc\n| project Period, From, To, LogCoverage, Requests, RequestsPerMinute, ClientIPs, Status403, OriginTimeouts, ClientClosed499, ServerErrors5xx, P95TimeTakenMs",
+                    "size": 3,
+                    "showAnalytics": true,
+                    "title": "Before, during, and after {DdosWindowLabel} (access log, whole profile)",
+                    "noDataMessage": "No Front Door access log data was found for this window.",
+                    "showRefreshButton": true,
+                    "showExportToExcel": true,
+                    "exportToExcelOptions": "all",
+                    "queryType": 0,
+                    "resourceType": "microsoft.cdn/profiles",
+                    "crossComponentResources": [
+                      "{Associations}"
+                    ],
+                    "visualization": "table",
+                    "gridSettings": {
+                      "formatters": [
+                        {
+                          "columnMatch": "From",
+                          "formatter": 6,
+                          "dateFormat": {
+                            "showUtcTime": null,
+                            "formatName": "shortDateTimeNoMsPattern"
+                          }
+                        },
+                        {
+                          "columnMatch": "To",
+                          "formatter": 6,
+                          "dateFormat": {
+                            "showUtcTime": null,
+                            "formatName": "shortDateTimeNoMsPattern"
+                          }
+                        },
+                        {
+                          "columnMatch": "LogCoverage",
+                          "formatter": 0,
+                          "formatOptions": {
+                            "customColumnWidthSetting": "14ch"
+                          }
+                        },
+                        {
+                          "columnMatch": "RequestsPerMinute",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          },
+                          "formatOptions": {
+                            "customColumnWidthSetting": "19ch"
+                          }
+                        },
+                        {
+                          "columnMatch": "Requests",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "ClientIPs",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "Status403",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "OriginTimeouts",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "ClientClosed499",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "ServerErrors5xx",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          }
+                        },
+                        {
+                          "columnMatch": "P95TimeTakenMs",
+                          "formatter": 0,
+                          "numberFormat": {
+                            "unit": 0,
+                            "options": {
+                              "style": "decimal",
+                              "useGrouping": true
+                            }
+                          },
+                          "formatOptions": {
+                            "customColumnWidthSetting": "19ch"
+                          }
+                        }
+                      ],
+                      "labelSettings": [
+                        {
+                          "columnId": "Period",
+                          "label": "Period"
+                        },
+                        {
+                          "columnId": "From",
+                          "label": "From"
+                        },
+                        {
+                          "columnId": "To",
+                          "label": "To"
+                        },
+                        {
+                          "columnId": "LogCoverage",
+                          "label": "Log coverage"
+                        },
+                        {
+                          "columnId": "Requests",
+                          "label": "Requests"
+                        },
+                        {
+                          "columnId": "RequestsPerMinute",
+                          "label": "Requests per minute"
+                        },
+                        {
+                          "columnId": "ClientIPs",
+                          "label": "Client IPs"
+                        },
+                        {
+                          "columnId": "Status403",
+                          "label": "403 responses"
+                        },
+                        {
+                          "columnId": "OriginTimeouts",
+                          "label": "Origin timeouts"
+                        },
+                        {
+                          "columnId": "ClientClosed499",
+                          "label": "Client closed (499)"
+                        },
+                        {
+                          "columnId": "ServerErrors5xx",
+                          "label": "5xx"
+                        },
+                        {
+                          "columnId": "P95TimeTakenMs",
+                          "label": "P95 time taken (ms)"
+                        }
+                      ]
+                    },
+                    "timeContext": {
+                      "durationMs": 7862400000
+                    }
+                  },
+                  "customWidth": "100",
+                  "name": "query - ddos before and during",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosWindowStart",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosLogScope",
+                      "comparison": "isNotEqualTo",
+                      "value": "none"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 1,
+                  "content": {
+                    "json": "### 6. What did the traffic look like?\nThese charts break down all client requests to the Front Door profile by country or region and by JA4 fingerprint, which identifies the client's TLS software. They also count how many different client IP addresses and user agents sent requests. A sudden change can point to an attack, for example many new IP addresses, or one fingerprint that suddenly sends most of the requests. Pick an attribute, such as client IP address, host, or URL path, to see its 10 values with the most requests over time, and a table of its top 20 values with each one's share of all requests. A logarithmic **Chart scale** keeps small values readable next to large ones. On that scale, intervals with no requests aren't shown. The charts and the table cover the whole time range and use the Front Door access log, so they can miss requests when log data is missing (see the log completeness check above). To see them, select **Show traffic patterns**. They load only when you select it."
+                  },
+                  "name": "text - ddos step 6",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 11,
+                  "content": {
+                    "version": "LinkItem/1.0",
+                    "style": "list",
+                    "links": [
+                      {
+                        "id": "aee13f62-ca2a-520a-a0e7-39581bf984bd",
+                        "cellValue": "ShowDdosPatterns",
+                        "linkTarget": "parameter",
+                        "linkLabel": "Show traffic patterns",
+                        "subTarget": "yes",
+                        "style": "secondary"
+                      }
+                    ]
+                  },
+                  "name": "links - show ddos patterns",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    }
+                  ]
+                },
+                {
+                  "type": 12,
+                  "content": {
+                    "version": "NotebookGroup/1.0",
+                    "groupType": "editable",
+                    "items": [
+                      {
+                        "type": 9,
+                        "content": {
+                          "version": "KqlParameterItem/1.0",
+                          "parameters": [
+                            {
+                              "id": "20d88435-48fc-5700-811a-18be02959a7a",
+                              "version": "KqlParameterItem/1.0",
+                              "name": "DdosTrafficCoverage",
+                              "type": 1,
+                              "isHiddenWhenLocked": true,
+                              "query": "// Hours in the selected time range that have Front Door access log data, counted like the log completeness table above.\n// The warning shows only when a full hour has no data. The first and last hours don't count for that: the time range\n// usually starts and ends partway through an hour, and the newest log data can arrive a few minutes late.\nlet RangeHours = toint((bin({detectionTime:end}, 1h) - bin({detectionTime:start}, 1h)) / 1h) + 1;\nlet FirstFullHour = bin({detectionTime:start}, 1h) + 1h;\nlet LastFullHour = bin({detectionTime:end}, 1h) - 1h;\nlet FullHours = toint((LastFullHour - FirstFullHour) / 1h) + 1;\nAzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| summarize by Hour = bin(TimeGenerated, 1h)\n| summarize HoursWithData = count(), FullHoursWithData = countif(Hour between (FirstFullHour .. LastFullHour))\n| project Value = iff(FullHours >= 2 and FullHoursWithData < FullHours, strcat(tostring(HoursWithData), \" of \", tostring(RangeHours)), \"complete\")",
+                              "crossComponentResources": [
+                                "{Associations}"
+                              ],
+                              "timeContextFromParameter": "detectionTime",
+                              "queryType": 0,
+                              "resourceType": "microsoft.cdn/profiles"
+                            },
+                            {
+                              "id": "3a059065-a8d1-5070-8dc3-c42b59e7487a",
+                              "version": "KqlParameterItem/1.0",
+                              "name": "DdosTrafficGaps",
+                              "type": 1,
+                              "isHiddenWhenLocked": true,
+                              "query": "print Value = iff(\"{DdosTrafficCoverage}\" == \"complete\", \"no\", \"yes\")",
+                              "crossComponentResources": [
+                                "{Associations}"
+                              ],
+                              "timeContextFromParameter": "detectionTime",
+                              "queryType": 0,
+                              "resourceType": "microsoft.cdn/profiles"
+                            }
+                          ],
+                          "style": "pills",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles"
+                        },
+                        "name": "parameters - ddos traffic coverage",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 1,
+                        "content": {
+                          "json": "**No Front Door access log data was found for the selected time range.** To see traffic patterns, send the **FrontDoorAccessLog** category to the Log Analytics workspace.",
+                          "style": "info"
+                        },
+                        "name": "text - ddos traffic no access logs",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "no"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 1,
+                        "content": {
+                          "json": "**The access log has data for only {DdosTrafficCoverage} hours in this time range.** If step 2 shows client requests in the other hours, the log is missing them, for example because the Log Analytics workspace reached its daily cap. So a spike or a drop in these charts can come from missing log data, not from a change in traffic.",
+                          "style": "warning"
+                        },
+                        "name": "text - ddos traffic log gaps",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          },
+                          {
+                            "parameterName": "DdosTrafficGaps",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 9,
+                        "content": {
+                          "version": "KqlParameterItem/1.0",
+                          "parameters": [
+                            {
+                              "id": "907be898-39c2-58f0-9fcb-b89c0b6926f4",
+                              "version": "KqlParameterItem/1.0",
+                              "name": "DdosTrafficScale",
+                              "label": "Chart scale",
+                              "type": 2,
+                              "isRequired": true,
+                              "typeSettings": {
+                                "additionalResourceOptions": [],
+                                "showDefault": false
+                              },
+                              "jsonData": "[{\"value\": \"log\", \"label\": \"Logarithmic\", \"selected\": true}, {\"value\": \"linear\", \"label\": \"Linear\"}]",
+                              "value": "log"
+                            }
+                          ],
+                          "style": "pills",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles"
+                        },
+                        "name": "parameters - ddos traffic scale",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 3,
+                        "content": {
+                          "version": "KqlItem/1.0",
+                          "query": "// Requests by country or region, from the Front Door access log (whole profile): the 5 with the most requests, and the rest as Other.\n// Intervals with no access log data show 0.\nlet Requests = AzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| extend Country = tostring(column_ifexists(\"clientCountry_s\", \"\"))\n| extend Country = iff(isempty(Country), \"Unknown\", Country)\n| project TimeGenerated, Country;\nlet Top = toscalar(Requests | summarize Count = count() by Country | top 5 by Count desc | summarize make_list(Country));\nRequests\n| extend Series = iff(set_has_element(Top, Country), Country, \"Other\")\n| make-series Requests = count() default = 0 on TimeGenerated from {detectionTime:start} to {detectionTime:end} step {detectionTime:grain} by Series\n| mv-expand TimeGenerated to typeof(datetime), Requests to typeof(long)\n| project TimeGenerated, Series, Requests",
+                          "size": 0,
+                          "showAnalytics": true,
+                          "title": "Requests by country or region (access log)",
+                          "noDataMessage": "No access log data was found for the selected time range.",
+                          "timeContextFromParameter": "detectionTime",
+                          "showRefreshButton": true,
+                          "showExportToExcel": true,
+                          "exportToExcelOptions": "all",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles",
+                          "crossComponentResources": [
+                            "{Associations}"
+                          ],
+                          "visualization": "timechart"
+                        },
+                        "customWidth": "50",
+                        "name": "query - ddos traffic by country",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          },
+                          {
+                            "parameterName": "DdosTrafficScale",
+                            "comparison": "isEqualTo",
+                            "value": "linear"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 3,
+                        "content": {
+                          "version": "KqlItem/1.0",
+                          "query": "// Requests by country or region, from the Front Door access log (whole profile): the 5 with the most requests, and the rest as Other.\n// On the logarithmic scale, intervals with no requests are left out, because a log axis can't show 0.\nlet Requests = AzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| extend Country = tostring(column_ifexists(\"clientCountry_s\", \"\"))\n| extend Country = iff(isempty(Country), \"Unknown\", Country)\n| project TimeGenerated, Country;\nlet Top = toscalar(Requests | summarize Count = count() by Country | top 5 by Count desc | summarize make_list(Country));\nRequests\n| extend Series = iff(set_has_element(Top, Country), Country, \"Other\")\n| make-series Requests = count() default = 0 on TimeGenerated from {detectionTime:start} to {detectionTime:end} step {detectionTime:grain} by Series\n| mv-expand TimeGenerated to typeof(datetime), Requests to typeof(long)\n| where Requests > 0\n| project TimeGenerated, Series, Requests",
+                          "size": 0,
+                          "showAnalytics": true,
+                          "title": "Requests by country or region (access log)",
+                          "noDataMessage": "No access log data was found for the selected time range.",
+                          "timeContextFromParameter": "detectionTime",
+                          "showRefreshButton": true,
+                          "showExportToExcel": true,
+                          "exportToExcelOptions": "all",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles",
+                          "crossComponentResources": [
+                            "{Associations}"
+                          ],
+                          "visualization": "timechart",
+                          "chartSettings": {
+                            "ySettings": {
+                              "scale": "log"
+                            }
+                          }
+                        },
+                        "customWidth": "50",
+                        "name": "query - ddos traffic by country (log scale)",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          },
+                          {
+                            "parameterName": "DdosTrafficScale",
+                            "comparison": "isEqualTo",
+                            "value": "log"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 3,
+                        "content": {
+                          "version": "KqlItem/1.0",
+                          "query": "// Requests by JA4 fingerprint, from the Front Door access log (whole profile): the 5 with the most requests, and the rest as Other.\n// JA4 identifies the client's TLS software. Requests with no fingerprint in the log show as Not recorded. Intervals with no access log data show 0.\nlet Requests = AzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| extend JA4 = tostring(coalesce(column_ifexists(\"clientJA4FingerPrint_s\", \"\"), column_ifexists(\"sslJA4_s\", \"\")))\n| extend JA4 = iff(isempty(JA4), \"Not recorded\", JA4)\n| project TimeGenerated, JA4;\nlet Top = toscalar(Requests | summarize Count = count() by JA4 | top 5 by Count desc | summarize make_list(JA4));\nRequests\n| extend Series = iff(set_has_element(Top, JA4), JA4, \"Other\")\n| make-series Requests = count() default = 0 on TimeGenerated from {detectionTime:start} to {detectionTime:end} step {detectionTime:grain} by Series\n| mv-expand TimeGenerated to typeof(datetime), Requests to typeof(long)\n| project TimeGenerated, Series, Requests",
+                          "size": 0,
+                          "showAnalytics": true,
+                          "title": "Requests by JA4 fingerprint (access log)",
+                          "noDataMessage": "No access log data was found for the selected time range.",
+                          "timeContextFromParameter": "detectionTime",
+                          "showRefreshButton": true,
+                          "showExportToExcel": true,
+                          "exportToExcelOptions": "all",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles",
+                          "crossComponentResources": [
+                            "{Associations}"
+                          ],
+                          "visualization": "timechart"
+                        },
+                        "customWidth": "50",
+                        "name": "query - ddos traffic by ja4",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          },
+                          {
+                            "parameterName": "DdosTrafficScale",
+                            "comparison": "isEqualTo",
+                            "value": "linear"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 3,
+                        "content": {
+                          "version": "KqlItem/1.0",
+                          "query": "// Requests by JA4 fingerprint, from the Front Door access log (whole profile): the 5 with the most requests, and the rest as Other.\n// JA4 identifies the client's TLS software. Requests with no fingerprint in the log show as Not recorded. On the logarithmic scale, intervals with no requests are left out, because a log axis can't show 0.\nlet Requests = AzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| extend JA4 = tostring(coalesce(column_ifexists(\"clientJA4FingerPrint_s\", \"\"), column_ifexists(\"sslJA4_s\", \"\")))\n| extend JA4 = iff(isempty(JA4), \"Not recorded\", JA4)\n| project TimeGenerated, JA4;\nlet Top = toscalar(Requests | summarize Count = count() by JA4 | top 5 by Count desc | summarize make_list(JA4));\nRequests\n| extend Series = iff(set_has_element(Top, JA4), JA4, \"Other\")\n| make-series Requests = count() default = 0 on TimeGenerated from {detectionTime:start} to {detectionTime:end} step {detectionTime:grain} by Series\n| mv-expand TimeGenerated to typeof(datetime), Requests to typeof(long)\n| where Requests > 0\n| project TimeGenerated, Series, Requests",
+                          "size": 0,
+                          "showAnalytics": true,
+                          "title": "Requests by JA4 fingerprint (access log)",
+                          "noDataMessage": "No access log data was found for the selected time range.",
+                          "timeContextFromParameter": "detectionTime",
+                          "showRefreshButton": true,
+                          "showExportToExcel": true,
+                          "exportToExcelOptions": "all",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles",
+                          "crossComponentResources": [
+                            "{Associations}"
+                          ],
+                          "visualization": "timechart",
+                          "chartSettings": {
+                            "ySettings": {
+                              "scale": "log"
+                            }
+                          }
+                        },
+                        "customWidth": "50",
+                        "name": "query - ddos traffic by ja4 (log scale)",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          },
+                          {
+                            "parameterName": "DdosTrafficScale",
+                            "comparison": "isEqualTo",
+                            "value": "log"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 3,
+                        "content": {
+                          "version": "KqlItem/1.0",
+                          "query": "// Distinct client IP addresses per time interval, from the Front Door access log (whole profile).\n// A sudden jump can mean that many new clients started sending requests. Distinct counts can't be added up across intervals.\nAzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| extend Value = tostring(coalesce(column_ifexists(\"clientIp_s\", \"\"), column_ifexists(\"clientIP_s\", \"\")))\n| where isnotempty(Value)\n| make-series [\"Distinct client IPs\"] = dcount(Value) default = 0 on TimeGenerated from {detectionTime:start} to {detectionTime:end} step {detectionTime:grain}\n| mv-expand TimeGenerated to typeof(datetime), [\"Distinct client IPs\"] to typeof(long)\n| project TimeGenerated, [\"Distinct client IPs\"]",
+                          "size": 0,
+                          "showAnalytics": true,
+                          "title": "Distinct client IP addresses (access log)",
+                          "noDataMessage": "No access log data was found for the selected time range.",
+                          "timeContextFromParameter": "detectionTime",
+                          "showRefreshButton": true,
+                          "showExportToExcel": true,
+                          "exportToExcelOptions": "all",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles",
+                          "crossComponentResources": [
+                            "{Associations}"
+                          ],
+                          "visualization": "timechart",
+                          "chartSettings": {
+                            "showMetrics": false
+                          }
+                        },
+                        "customWidth": "50",
+                        "name": "query - ddos traffic distinct ips",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 3,
+                        "content": {
+                          "version": "KqlItem/1.0",
+                          "query": "// Distinct user agents per time interval, from the Front Door access log (whole profile).\n// A sudden jump can mean that clients send random user agents. Distinct counts can't be added up across intervals.\nAzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| extend Value = tostring(column_ifexists(\"userAgent_s\", \"\"))\n| where isnotempty(Value)\n| make-series [\"Distinct user agents\"] = dcount(Value) default = 0 on TimeGenerated from {detectionTime:start} to {detectionTime:end} step {detectionTime:grain}\n| mv-expand TimeGenerated to typeof(datetime), [\"Distinct user agents\"] to typeof(long)\n| project TimeGenerated, [\"Distinct user agents\"]",
+                          "size": 0,
+                          "showAnalytics": true,
+                          "title": "Distinct user agents (access log)",
+                          "noDataMessage": "No access log data was found for the selected time range.",
+                          "timeContextFromParameter": "detectionTime",
+                          "showRefreshButton": true,
+                          "showExportToExcel": true,
+                          "exportToExcelOptions": "all",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles",
+                          "crossComponentResources": [
+                            "{Associations}"
+                          ],
+                          "visualization": "timechart",
+                          "chartSettings": {
+                            "showMetrics": false
+                          }
+                        },
+                        "customWidth": "50",
+                        "name": "query - ddos traffic distinct user agents",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 9,
+                        "content": {
+                          "version": "KqlParameterItem/1.0",
+                          "parameters": [
+                            {
+                              "id": "6594dc34-8ff3-5740-bc38-ffaa31e0c2df",
+                              "version": "KqlParameterItem/1.0",
+                              "name": "DdosTrafficTopBy",
+                              "label": "Top values by",
+                              "type": 2,
+                              "isRequired": true,
+                              "typeSettings": {
+                                "additionalResourceOptions": [],
+                                "showDefault": false
+                              },
+                              "jsonData": "[{\"value\": \"ip\", \"label\": \"Client IP address\", \"selected\": true}, {\"value\": \"ua\", \"label\": \"User agent\"}, {\"value\": \"ja4\", \"label\": \"JA4 fingerprint\"}, {\"value\": \"country\", \"label\": \"Country or region\"}, {\"value\": \"host\", \"label\": \"Host\"}, {\"value\": \"path\", \"label\": \"URL path\"}]",
+                              "value": "ip"
+                            }
+                          ],
+                          "style": "pills",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles"
+                        },
+                        "name": "parameters - ddos traffic top by",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 3,
+                        "content": {
+                          "version": "KqlItem/1.0",
+                          "query": "// The 10 values with the most requests in the time range, over time, from the Front Door access log (whole profile).\n// Pick the attribute above the chart. Host and URL path come from the request URL (URL path without the query string).\n// Requests with no value in the log show as Not recorded (Unknown for country or region). Intervals with no access log data show 0.\nlet ToHost = (u:string) { tolower(extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://([^/:?#]+)\", 1, u)) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet Requests = AzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| extend Url = iff(\"{DdosTrafficTopBy}\" in (\"host\", \"path\"), tostring(column_ifexists(\"requestUri_s\", \"\")), \"\")\n| extend Value = case(\n    \"{DdosTrafficTopBy}\" == \"ua\", tostring(column_ifexists(\"userAgent_s\", \"\")),\n    \"{DdosTrafficTopBy}\" == \"ja4\", tostring(coalesce(column_ifexists(\"clientJA4FingerPrint_s\", \"\"), column_ifexists(\"sslJA4_s\", \"\"))),\n    \"{DdosTrafficTopBy}\" == \"country\", tostring(column_ifexists(\"clientCountry_s\", \"\")),\n    \"{DdosTrafficTopBy}\" == \"host\", coalesce(ToHost(Url), tolower(tostring(column_ifexists(\"hostName_s\", \"\")))),\n    \"{DdosTrafficTopBy}\" == \"path\", ToPath(Url),\n    tostring(coalesce(column_ifexists(\"clientIp_s\", \"\"), column_ifexists(\"clientIP_s\", \"\"))))\n| extend Value = iff(isempty(Value), iff(\"{DdosTrafficTopBy}\" == \"country\", \"Unknown\", \"Not recorded\"), Value)\n| project TimeGenerated, Value;\nlet Top = toscalar(Requests | summarize Count = count() by Value | top 10 by Count desc | summarize make_list(Value));\nRequests\n| where set_has_element(Top, Value)\n| make-series Requests = count() default = 0 on TimeGenerated from {detectionTime:start} to {detectionTime:end} step {detectionTime:grain} by Value\n| mv-expand TimeGenerated to typeof(datetime), Requests to typeof(long)\n| project TimeGenerated, Value, Requests",
+                          "size": 0,
+                          "showAnalytics": true,
+                          "title": "Top 10 over time: {DdosTrafficTopBy:label} (access log)",
+                          "noDataMessage": "No access log data was found for the selected time range.",
+                          "timeContextFromParameter": "detectionTime",
+                          "showRefreshButton": true,
+                          "showExportToExcel": true,
+                          "exportToExcelOptions": "all",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles",
+                          "crossComponentResources": [
+                            "{Associations}"
+                          ],
+                          "visualization": "timechart"
+                        },
+                        "customWidth": "50",
+                        "name": "query - ddos traffic top over time",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          },
+                          {
+                            "parameterName": "DdosTrafficScale",
+                            "comparison": "isEqualTo",
+                            "value": "linear"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 3,
+                        "content": {
+                          "version": "KqlItem/1.0",
+                          "query": "// The 10 values with the most requests in the time range, over time, from the Front Door access log (whole profile).\n// Pick the attribute above the chart. Host and URL path come from the request URL (URL path without the query string).\n// Requests with no value in the log show as Not recorded (Unknown for country or region). On the logarithmic scale, intervals with no requests are left out, because a log axis can't show 0.\nlet ToHost = (u:string) { tolower(extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://([^/:?#]+)\", 1, u)) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet Requests = AzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| extend Url = iff(\"{DdosTrafficTopBy}\" in (\"host\", \"path\"), tostring(column_ifexists(\"requestUri_s\", \"\")), \"\")\n| extend Value = case(\n    \"{DdosTrafficTopBy}\" == \"ua\", tostring(column_ifexists(\"userAgent_s\", \"\")),\n    \"{DdosTrafficTopBy}\" == \"ja4\", tostring(coalesce(column_ifexists(\"clientJA4FingerPrint_s\", \"\"), column_ifexists(\"sslJA4_s\", \"\"))),\n    \"{DdosTrafficTopBy}\" == \"country\", tostring(column_ifexists(\"clientCountry_s\", \"\")),\n    \"{DdosTrafficTopBy}\" == \"host\", coalesce(ToHost(Url), tolower(tostring(column_ifexists(\"hostName_s\", \"\")))),\n    \"{DdosTrafficTopBy}\" == \"path\", ToPath(Url),\n    tostring(coalesce(column_ifexists(\"clientIp_s\", \"\"), column_ifexists(\"clientIP_s\", \"\"))))\n| extend Value = iff(isempty(Value), iff(\"{DdosTrafficTopBy}\" == \"country\", \"Unknown\", \"Not recorded\"), Value)\n| project TimeGenerated, Value;\nlet Top = toscalar(Requests | summarize Count = count() by Value | top 10 by Count desc | summarize make_list(Value));\nRequests\n| where set_has_element(Top, Value)\n| make-series Requests = count() default = 0 on TimeGenerated from {detectionTime:start} to {detectionTime:end} step {detectionTime:grain} by Value\n| mv-expand TimeGenerated to typeof(datetime), Requests to typeof(long)\n| where Requests > 0\n| project TimeGenerated, Value, Requests",
+                          "size": 0,
+                          "showAnalytics": true,
+                          "title": "Top 10 over time: {DdosTrafficTopBy:label} (access log)",
+                          "noDataMessage": "No access log data was found for the selected time range.",
+                          "timeContextFromParameter": "detectionTime",
+                          "showRefreshButton": true,
+                          "showExportToExcel": true,
+                          "exportToExcelOptions": "all",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles",
+                          "crossComponentResources": [
+                            "{Associations}"
+                          ],
+                          "visualization": "timechart",
+                          "chartSettings": {
+                            "ySettings": {
+                              "scale": "log"
+                            }
+                          }
+                        },
+                        "customWidth": "50",
+                        "name": "query - ddos traffic top over time (log scale)",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          },
+                          {
+                            "parameterName": "DdosTrafficScale",
+                            "comparison": "isEqualTo",
+                            "value": "log"
+                          }
+                        ]
+                      },
+                      {
+                        "type": 3,
+                        "content": {
+                          "version": "KqlItem/1.0",
+                          "query": "// The 20 values with the most requests in the time range, from the Front Door access log (whole profile), and each one's share of all requests.\n// Pick the attribute above the table. All other values adds up the rest. Host and URL path come from the request URL (URL path without the query string). Requests with no value in the log show as Not recorded (Unknown for country or region).\nlet ToHost = (u:string) { tolower(extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://([^/:?#]+)\", 1, u)) };\nlet ToPath = (u:string) { let t = extract(@\"^[A-Za-z][A-Za-z0-9+.-]*://[^/?#]*([^?#]*)\", 1, u); iff(u matches regex @\"^[A-Za-z][A-Za-z0-9+.-]*://\", iff(t startswith \"/\", t, strcat(\"/\", t)), u) };\nlet Counts = AzureDiagnostics\n| where Category =~ \"FrontDoorAccessLog\"\n| where TimeGenerated {detectionTime}\n| extend Url = iff(\"{DdosTrafficTopBy}\" in (\"host\", \"path\"), tostring(column_ifexists(\"requestUri_s\", \"\")), \"\")\n| extend Value = case(\n    \"{DdosTrafficTopBy}\" == \"ua\", tostring(column_ifexists(\"userAgent_s\", \"\")),\n    \"{DdosTrafficTopBy}\" == \"ja4\", tostring(coalesce(column_ifexists(\"clientJA4FingerPrint_s\", \"\"), column_ifexists(\"sslJA4_s\", \"\"))),\n    \"{DdosTrafficTopBy}\" == \"country\", tostring(column_ifexists(\"clientCountry_s\", \"\")),\n    \"{DdosTrafficTopBy}\" == \"host\", coalesce(ToHost(Url), tolower(tostring(column_ifexists(\"hostName_s\", \"\")))),\n    \"{DdosTrafficTopBy}\" == \"path\", ToPath(Url),\n    tostring(coalesce(column_ifexists(\"clientIp_s\", \"\"), column_ifexists(\"clientIP_s\", \"\"))))\n| extend Value = iff(isempty(Value), iff(\"{DdosTrafficTopBy}\" == \"country\", \"Unknown\", \"Not recorded\"), Value)\n| summarize Requests = count() by Value;\nlet Total = toscalar(Counts | summarize sum(Requests));\nlet Top = Counts | top 20 by Requests desc;\nlet Rest = Total - toscalar(Top | summarize sum(Requests));\nunion (Top | extend Order = 0), (print Value = \"All other values\", Requests = Rest, Order = 1 | where Requests > 0)\n| extend Share = round(100.0 * Requests / Total, 2)\n| order by Order asc, Requests desc\n| project Value, Requests, Share",
+                          "size": 0,
+                          "showAnalytics": true,
+                          "title": "Top 20 values: {DdosTrafficTopBy:label} (access log)",
+                          "noDataMessage": "No access log data was found for the selected time range.",
+                          "timeContextFromParameter": "detectionTime",
+                          "showRefreshButton": true,
+                          "showExportToExcel": true,
+                          "exportToExcelOptions": "all",
+                          "queryType": 0,
+                          "resourceType": "microsoft.cdn/profiles",
+                          "crossComponentResources": [
+                            "{Associations}"
+                          ],
+                          "visualization": "table",
+                          "gridSettings": {
+                            "formatters": [
+                              {
+                                "columnMatch": "^Value$",
+                                "formatter": 0,
+                                "formatOptions": {
+                                  "customColumnWidthSetting": "36ch"
+                                }
+                              },
+                              {
+                                "columnMatch": "^Requests$",
+                                "formatter": 4,
+                                "formatOptions": {
+                                  "min": 0,
+                                  "palette": "blue"
+                                },
+                                "numberFormat": {
+                                  "unit": 0,
+                                  "options": {
+                                    "style": "decimal",
+                                    "useGrouping": true
+                                  }
+                                }
+                              },
+                              {
+                                "columnMatch": "^Share$",
+                                "formatter": 0,
+                                "numberFormat": {
+                                  "unit": 0,
+                                  "options": {
+                                    "style": "decimal",
+                                    "maximumFractionDigits": 2
+                                  }
+                                }
+                              }
+                            ],
+                            "rowLimit": 25,
+                            "labelSettings": [
+                              {
+                                "columnId": "Value",
+                                "label": "Value"
+                              },
+                              {
+                                "columnId": "Requests",
+                                "label": "Requests"
+                              },
+                              {
+                                "columnId": "Share",
+                                "label": "Share of all requests (%)"
+                              }
+                            ]
+                          }
+                        },
+                        "customWidth": "50",
+                        "name": "query - ddos traffic top values",
+                        "conditionalVisibilities": [
+                          {
+                            "parameterName": "DdosAccessLogs",
+                            "comparison": "isEqualTo",
+                            "value": "yes"
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  "name": "group - ddos traffic patterns",
+                  "conditionalVisibilities": [
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not assigned"
+                    },
+                    {
+                      "parameterName": "DdosRuleSetState",
+                      "comparison": "isNotEqualTo",
+                      "value": "Not available"
+                    },
+                    {
+                      "parameterName": "ShowDdosPatterns",
+                      "comparison": "isEqualTo",
+                      "value": "yes"
+                    }
+                  ]
+                }
+              ]
+            },
+            "conditionalVisibility": {
+              "parameterName": "MonitorSelectedTab",
+              "comparison": "isEqualTo",
+              "value": "DDoSTab"
+            },
+            "name": "HTTP DDoS"
           }
         ],
         "exportParameters": true
