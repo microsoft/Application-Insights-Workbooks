@@ -4,7 +4,7 @@
     {
       "type": 1,
       "content": {
-        "json": "# GitHub Agentic Workflows — Monitoring (Preview)\nSee whether your agentic workflows are healthy, what they cost and how the agents behave, from the OpenTelemetry spans and metrics that GitHub Agentic Workflows (gh-aw) sends to this Log Analytics workspace.\n\n**Overview** gives the verdict: run success, failing workflows, spend and telemetry delay, then SLOs. **Cost & tokens** shows AI credits, tokens and the Log Analytics ingestion they cause. **Agent behavior** covers tool calls, errors and grader results. **Security** and **Run drill-down** follow, and **Telemetry health** shows whether data is arriving."
+        "json": "# GitHub Agentic Workflows — Monitoring (Preview)\nSee whether your agentic workflows are healthy, what they cost and how the agents behave, from the OpenTelemetry spans and metrics that GitHub Agentic Workflows (gh-aw) sends to this Log Analytics workspace.\n\n**Overview** gives the verdict: run success, failing workflows, spend and telemetry delay, then SLOs. **Cost & tokens** shows AI credits, tokens and the Log Analytics ingestion they cause. **Agent behavior** covers tool calls, errors and grader results. **Security**, **Impact** and **Run drill-down** follow, and **Telemetry health** shows whether data is arriving."
       },
       "name": "ghaw-052",
       "styleSettings": {
@@ -330,6 +330,14 @@
             "linkTarget": "parameter",
             "linkLabel": "Security",
             "subTarget": "security",
+            "style": "link"
+          },
+          {
+            "id": "tab-impact",
+            "cellValue": "Tab",
+            "linkTarget": "parameter",
+            "linkLabel": "Impact",
+            "subTarget": "impact",
             "style": "link"
           },
           {
@@ -4349,6 +4357,602 @@
         "parameterName": "Tab",
         "comparison": "isEqualTo",
         "value": "security"
+      }
+    },
+    {
+      "type": 1,
+      "content": {
+        "json": "### Impact: were the agents' outputs accepted?\nVerdicts come from gh-aw's own evaluator (`gh aw logs --outcomes`, see [Measuring Impact](https://github.github.com/gh-aw/guides/measuring-impact/)), exported as `gh-aw.outcome.evaluation` spans by an outcome exporter (`gh aw logs --outcomes` sent over OTLP) whenever an agent's issue or PR is closed or commented on, and weekly. The latest evaluation per item wins. Acceptance rate = accepted ÷ (accepted + rejected); pending, lifecycle and unknown items are not verdicts. AI credits per accepted outcome only uses runs whose outputs were all evaluated. Test outputs are excluded (see the audit table at the bottom)."
+      },
+      "name": "ghaw-036",
+      "styleSettings": {
+        "x": 0,
+        "y": 415,
+        "w": 24,
+        "h": 4,
+        "showBorder": true,
+        "borderStyle": "lighter rounded shadow"
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "impact"
+      }
+    },
+    {
+      "type": 3,
+      "name": "ghaw-037",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let ghawOutcomeItems = AppDependencies\n| where Name == \"gh-aw.outcome.evaluation\"\n| extend ItemId = tostring(Properties[\"gh-aw.monitor.outcome.item_id\"]),\n    CheckedAt = todatetime(Properties[\"gh-aw.monitor.outcome.checked_at\"])\n| summarize arg_max(CheckedAt, *) by ItemId\n| extend\n    Repository = tostring(Properties[\"gh-aw.outcome.repo\"]),\n    RunId = tostring(Properties[\"gh-aw.outcome.run_id\"]),\n    Workflow = tostring(Properties[\"gh-aw.outcome.workflow\"]),\n    OutputType = tostring(Properties[\"gh-aw.outcome.type\"]),\n    OutcomeStatus = tostring(Properties[\"gh-aw.outcome.outcome_status\"]),\n    Signal = tostring(Properties[\"gh-aw.outcome.signal\"]),\n    EvidenceStrength = tostring(Properties[\"gh-aw.outcome.evidence_strength\"]),\n    Url = tostring(Properties[\"gh-aw.outcome.url\"]),\n    CreatedAt = todatetime(Properties[\"gh-aw.outcome.created_at\"]),\n    ResolutionHours = todouble(Properties[\"gh-aw.outcome.resolution_sec\"]) / 3600.0,\n    PendingAgeDays = todouble(Properties[\"gh-aw.outcome.pending_age_sec\"]) / 86400.0,\n    ZeroTouch = tobool(Properties[\"gh-aw.outcome.zero_touch\"]),\n    Detail = tostring(Properties[\"gh-aw.outcome.detail\"]),\n    RunItemCount = tolong(Properties[\"gh-aw.monitor.outcome.run_item_count\"]),\n    RunAic = todouble(Properties[\"gh-aw.monitor.outcome.run_aic\"]),\n    HumanComments = tolong(Properties[\"gh-aw.monitor.outcome.human_comments\"]),\n    HumanEdits = tolong(Properties[\"gh-aw.monitor.outcome.human_edits\"]),\n    HumanReviews = tolong(Properties[\"gh-aw.monitor.outcome.human_reviews\"]),\n    Trigger = tostring(Properties[\"gh-aw.monitor.outcome.trigger\"]),\n    EvaluatorVersion = tostring(Properties[\"gh-aw.monitor.version\"]),\n    Excluded = tobool(Properties[\"gh-aw.monitor.excluded\"]),\n    ExcludeReason = tostring(Properties[\"gh-aw.monitor.exclude_reason\"])\n| extend IsVerdict = OutcomeStatus in (\"accepted\", \"rejected\")\n| project-away Properties, Measurements\n| where array_length(dynamic([{Repository}])) == 0 or \"*\" in (dynamic([{Repository}])) or Repository in (dynamic([{Repository}]))\n| where array_length(dynamic([{Workflow}])) == 0 or \"*\" in (dynamic([{Workflow}])) or Workflow in (dynamic([{Workflow}]));\nlet ghawOutcomes = ghawOutcomeItems | where not(Excluded);\nlet ghawOutcomeRuns = ghawOutcomes\n| summarize Items = count(), Accepted = countif(OutcomeStatus == \"accepted\"), Rejected = countif(OutcomeStatus == \"rejected\"),\n    RunItemCount = max(RunItemCount), RunAic = max(RunAic)\n    by Repository, RunId, Workflow\n| extend Coverage = iff(Items >= RunItemCount, \"Complete\", \"Partial\")\n| extend AicPerAccepted = iff(Coverage == \"Complete\" and Accepted > 0, RunAic / Accepted, real(null));\nghawOutcomes\n| summarize Items = count(), Accepted = countif(OutcomeStatus == \"accepted\"), Rejected = countif(OutcomeStatus == \"rejected\"),\n            Pending = countif(OutcomeStatus == \"pending\"), ZeroTouch = countif(OutcomeStatus == \"accepted\" and ZeroTouch),\n            MedianHours = percentile(iff(IsVerdict, ResolutionHours, real(null)), 50)\n| extend AcceptanceRate = iff(Accepted + Rejected > 0, round(100.0 * Accepted / (Accepted + Rejected), 1), real(null)),\n         ZeroTouchRate = iff(Accepted > 0, round(100.0 * ZeroTouch / Accepted, 1), real(null))\n| extend k = 1\n| join kind=leftouter (ghawOutcomeRuns | where Coverage == \"Complete\"\n    | summarize CostAic = sum(RunAic), CostAccepted = sum(Accepted) | extend k = 1) on k\n| extend AicPerAccepted = iff(CostAccepted > 0, round(CostAic / CostAccepted, 2), real(null))\n| project Metric = dynamic([\"Outputs evaluated\", \"Accepted\", \"Rejected\", \"Pending\", \"Acceptance rate %\", \"Zero-touch rate %\", \"Median hours to verdict\", \"AI credits / accepted outcome\"]), Value = pack_array(Items, Accepted, Rejected, Pending, AcceptanceRate, ZeroTouchRate, MedianHours, AicPerAccepted)\n| mv-expand Metric to typeof(string), Value to typeof(real)\n| where isnotnull(Value)",
+        "size": 3,
+        "title": "Impact summary",
+        "noDataMessage": "No outcome evaluations in the selected range. Outcomes are re-evaluated weekly; try 7 days or more.",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "tiles",
+        "tileSettings": {
+          "titleContent": {
+            "columnMatch": "Metric",
+            "formatter": 1
+          },
+          "leftContent": {
+            "columnMatch": "Value",
+            "formatter": 12,
+            "formatOptions": {
+              "palette": "auto"
+            },
+            "numberFormat": {
+              "unit": 17,
+              "options": {
+                "style": "decimal",
+                "maximumFractionDigits": 2
+              }
+            }
+          },
+          "showBorder": true
+        },
+        "crossComponentResources": [
+          "{Workspace}"
+        ]
+      },
+      "styleSettings": {
+        "x": 0,
+        "y": 419,
+        "w": 24,
+        "h": 4,
+        "showBorder": true,
+        "borderStyle": "lighter rounded shadow"
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "impact"
+      }
+    },
+    {
+      "type": 3,
+      "name": "ghaw-039",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let ghawOutcomeItems = AppDependencies\n| where Name == \"gh-aw.outcome.evaluation\"\n| extend ItemId = tostring(Properties[\"gh-aw.monitor.outcome.item_id\"]),\n    CheckedAt = todatetime(Properties[\"gh-aw.monitor.outcome.checked_at\"])\n| summarize arg_max(CheckedAt, *) by ItemId\n| extend\n    Repository = tostring(Properties[\"gh-aw.outcome.repo\"]),\n    RunId = tostring(Properties[\"gh-aw.outcome.run_id\"]),\n    Workflow = tostring(Properties[\"gh-aw.outcome.workflow\"]),\n    OutputType = tostring(Properties[\"gh-aw.outcome.type\"]),\n    OutcomeStatus = tostring(Properties[\"gh-aw.outcome.outcome_status\"]),\n    Signal = tostring(Properties[\"gh-aw.outcome.signal\"]),\n    EvidenceStrength = tostring(Properties[\"gh-aw.outcome.evidence_strength\"]),\n    Url = tostring(Properties[\"gh-aw.outcome.url\"]),\n    CreatedAt = todatetime(Properties[\"gh-aw.outcome.created_at\"]),\n    ResolutionHours = todouble(Properties[\"gh-aw.outcome.resolution_sec\"]) / 3600.0,\n    PendingAgeDays = todouble(Properties[\"gh-aw.outcome.pending_age_sec\"]) / 86400.0,\n    ZeroTouch = tobool(Properties[\"gh-aw.outcome.zero_touch\"]),\n    Detail = tostring(Properties[\"gh-aw.outcome.detail\"]),\n    RunItemCount = tolong(Properties[\"gh-aw.monitor.outcome.run_item_count\"]),\n    RunAic = todouble(Properties[\"gh-aw.monitor.outcome.run_aic\"]),\n    HumanComments = tolong(Properties[\"gh-aw.monitor.outcome.human_comments\"]),\n    HumanEdits = tolong(Properties[\"gh-aw.monitor.outcome.human_edits\"]),\n    HumanReviews = tolong(Properties[\"gh-aw.monitor.outcome.human_reviews\"]),\n    Trigger = tostring(Properties[\"gh-aw.monitor.outcome.trigger\"]),\n    EvaluatorVersion = tostring(Properties[\"gh-aw.monitor.version\"]),\n    Excluded = tobool(Properties[\"gh-aw.monitor.excluded\"]),\n    ExcludeReason = tostring(Properties[\"gh-aw.monitor.exclude_reason\"])\n| extend IsVerdict = OutcomeStatus in (\"accepted\", \"rejected\")\n| project-away Properties, Measurements\n| where array_length(dynamic([{Repository}])) == 0 or \"*\" in (dynamic([{Repository}])) or Repository in (dynamic([{Repository}]))\n| where array_length(dynamic([{Workflow}])) == 0 or \"*\" in (dynamic([{Workflow}])) or Workflow in (dynamic([{Workflow}]));\nlet ghawOutcomes = ghawOutcomeItems | where not(Excluded);\nghawOutcomes | summarize Items = count() by OutputType, OutcomeStatus",
+        "size": 0,
+        "title": "Outcomes by output type",
+        "noDataMessage": "No outcome evaluations in the selected range. Outcomes are re-evaluated weekly; try 7 days or more.",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "OutputType",
+          "group": "OutcomeStatus",
+          "createOtherGroup": 0,
+          "seriesLabelSettings": [
+            {
+              "seriesName": "accepted",
+              "color": "green"
+            },
+            {
+              "seriesName": "rejected",
+              "color": "redBright"
+            },
+            {
+              "seriesName": "pending",
+              "color": "yellow"
+            },
+            {
+              "seriesName": "lifecycle",
+              "color": "gray"
+            }
+          ]
+        },
+        "crossComponentResources": [
+          "{Workspace}"
+        ]
+      },
+      "styleSettings": {
+        "x": 0,
+        "y": 423,
+        "w": 12,
+        "h": 10,
+        "showBorder": true,
+        "borderStyle": "lighter rounded shadow"
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "impact"
+      }
+    },
+    {
+      "type": 3,
+      "name": "ghaw-040",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let ghawOutcomeItems = AppDependencies\n| where Name == \"gh-aw.outcome.evaluation\"\n| extend ItemId = tostring(Properties[\"gh-aw.monitor.outcome.item_id\"]),\n    CheckedAt = todatetime(Properties[\"gh-aw.monitor.outcome.checked_at\"])\n| summarize arg_max(CheckedAt, *) by ItemId\n| extend\n    Repository = tostring(Properties[\"gh-aw.outcome.repo\"]),\n    RunId = tostring(Properties[\"gh-aw.outcome.run_id\"]),\n    Workflow = tostring(Properties[\"gh-aw.outcome.workflow\"]),\n    OutputType = tostring(Properties[\"gh-aw.outcome.type\"]),\n    OutcomeStatus = tostring(Properties[\"gh-aw.outcome.outcome_status\"]),\n    Signal = tostring(Properties[\"gh-aw.outcome.signal\"]),\n    EvidenceStrength = tostring(Properties[\"gh-aw.outcome.evidence_strength\"]),\n    Url = tostring(Properties[\"gh-aw.outcome.url\"]),\n    CreatedAt = todatetime(Properties[\"gh-aw.outcome.created_at\"]),\n    ResolutionHours = todouble(Properties[\"gh-aw.outcome.resolution_sec\"]) / 3600.0,\n    PendingAgeDays = todouble(Properties[\"gh-aw.outcome.pending_age_sec\"]) / 86400.0,\n    ZeroTouch = tobool(Properties[\"gh-aw.outcome.zero_touch\"]),\n    Detail = tostring(Properties[\"gh-aw.outcome.detail\"]),\n    RunItemCount = tolong(Properties[\"gh-aw.monitor.outcome.run_item_count\"]),\n    RunAic = todouble(Properties[\"gh-aw.monitor.outcome.run_aic\"]),\n    HumanComments = tolong(Properties[\"gh-aw.monitor.outcome.human_comments\"]),\n    HumanEdits = tolong(Properties[\"gh-aw.monitor.outcome.human_edits\"]),\n    HumanReviews = tolong(Properties[\"gh-aw.monitor.outcome.human_reviews\"]),\n    Trigger = tostring(Properties[\"gh-aw.monitor.outcome.trigger\"]),\n    EvaluatorVersion = tostring(Properties[\"gh-aw.monitor.version\"]),\n    Excluded = tobool(Properties[\"gh-aw.monitor.excluded\"]),\n    ExcludeReason = tostring(Properties[\"gh-aw.monitor.exclude_reason\"])\n| extend IsVerdict = OutcomeStatus in (\"accepted\", \"rejected\")\n| project-away Properties, Measurements\n| where array_length(dynamic([{Repository}])) == 0 or \"*\" in (dynamic([{Repository}])) or Repository in (dynamic([{Repository}]))\n| where array_length(dynamic([{Workflow}])) == 0 or \"*\" in (dynamic([{Workflow}])) or Workflow in (dynamic([{Workflow}]));\nlet ghawOutcomes = ghawOutcomeItems | where not(Excluded);\nghawOutcomes | where OutcomeStatus == \"accepted\" | summarize Items = count() by EvidenceStrength\n| order by Items desc",
+        "size": 0,
+        "title": "Evidence strength of accepted outputs",
+        "noDataMessage": "No outcome evaluations in the selected range. Outcomes are re-evaluated weekly; try 7 days or more.",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "barchart",
+        "chartSettings": {
+          "xAxis": "EvidenceStrength",
+          "showLegend": false
+        },
+        "crossComponentResources": [
+          "{Workspace}"
+        ]
+      },
+      "styleSettings": {
+        "x": 12,
+        "y": 423,
+        "w": 12,
+        "h": 10,
+        "showBorder": true,
+        "borderStyle": "lighter rounded shadow"
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "impact"
+      }
+    },
+    {
+      "type": 3,
+      "name": "ghaw-038",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let ghawOutcomeItems = AppDependencies\n| where Name == \"gh-aw.outcome.evaluation\"\n| extend ItemId = tostring(Properties[\"gh-aw.monitor.outcome.item_id\"]),\n    CheckedAt = todatetime(Properties[\"gh-aw.monitor.outcome.checked_at\"])\n| summarize arg_max(CheckedAt, *) by ItemId\n| extend\n    Repository = tostring(Properties[\"gh-aw.outcome.repo\"]),\n    RunId = tostring(Properties[\"gh-aw.outcome.run_id\"]),\n    Workflow = tostring(Properties[\"gh-aw.outcome.workflow\"]),\n    OutputType = tostring(Properties[\"gh-aw.outcome.type\"]),\n    OutcomeStatus = tostring(Properties[\"gh-aw.outcome.outcome_status\"]),\n    Signal = tostring(Properties[\"gh-aw.outcome.signal\"]),\n    EvidenceStrength = tostring(Properties[\"gh-aw.outcome.evidence_strength\"]),\n    Url = tostring(Properties[\"gh-aw.outcome.url\"]),\n    CreatedAt = todatetime(Properties[\"gh-aw.outcome.created_at\"]),\n    ResolutionHours = todouble(Properties[\"gh-aw.outcome.resolution_sec\"]) / 3600.0,\n    PendingAgeDays = todouble(Properties[\"gh-aw.outcome.pending_age_sec\"]) / 86400.0,\n    ZeroTouch = tobool(Properties[\"gh-aw.outcome.zero_touch\"]),\n    Detail = tostring(Properties[\"gh-aw.outcome.detail\"]),\n    RunItemCount = tolong(Properties[\"gh-aw.monitor.outcome.run_item_count\"]),\n    RunAic = todouble(Properties[\"gh-aw.monitor.outcome.run_aic\"]),\n    HumanComments = tolong(Properties[\"gh-aw.monitor.outcome.human_comments\"]),\n    HumanEdits = tolong(Properties[\"gh-aw.monitor.outcome.human_edits\"]),\n    HumanReviews = tolong(Properties[\"gh-aw.monitor.outcome.human_reviews\"]),\n    Trigger = tostring(Properties[\"gh-aw.monitor.outcome.trigger\"]),\n    EvaluatorVersion = tostring(Properties[\"gh-aw.monitor.version\"]),\n    Excluded = tobool(Properties[\"gh-aw.monitor.excluded\"]),\n    ExcludeReason = tostring(Properties[\"gh-aw.monitor.exclude_reason\"])\n| extend IsVerdict = OutcomeStatus in (\"accepted\", \"rejected\")\n| project-away Properties, Measurements\n| where array_length(dynamic([{Repository}])) == 0 or \"*\" in (dynamic([{Repository}])) or Repository in (dynamic([{Repository}]))\n| where array_length(dynamic([{Workflow}])) == 0 or \"*\" in (dynamic([{Workflow}])) or Workflow in (dynamic([{Workflow}]));\nlet ghawOutcomes = ghawOutcomeItems | where not(Excluded);\nlet ghawOutcomeRuns = ghawOutcomes\n| summarize Items = count(), Accepted = countif(OutcomeStatus == \"accepted\"), Rejected = countif(OutcomeStatus == \"rejected\"),\n    RunItemCount = max(RunItemCount), RunAic = max(RunAic)\n    by Repository, RunId, Workflow\n| extend Coverage = iff(Items >= RunItemCount, \"Complete\", \"Partial\")\n| extend AicPerAccepted = iff(Coverage == \"Complete\" and Accepted > 0, RunAic / Accepted, real(null));\nghawOutcomes\n| summarize Items = count(), Accepted = countif(OutcomeStatus == \"accepted\"), Rejected = countif(OutcomeStatus == \"rejected\"),\n            Pending = countif(OutcomeStatus == \"pending\"), Other = countif(OutcomeStatus !in (\"accepted\", \"rejected\", \"pending\")),\n            ZeroTouch = countif(OutcomeStatus == \"accepted\" and ZeroTouch), MedianHours = round(percentile(iff(IsVerdict, ResolutionHours, real(null)), 50), 1)\n    by Workflow\n| join kind=leftouter (ghawOutcomeRuns | where Coverage == \"Complete\"\n    | summarize CostAic = sum(RunAic), CostAccepted = sum(Accepted) by Workflow) on Workflow\n| extend AcceptanceRate = iff(Accepted + Rejected > 0, round(100.0 * Accepted / (Accepted + Rejected), 1), real(null)),\n         AicPerAcceptedOutcome = iff(CostAccepted > 0, round(CostAic / CostAccepted, 2), real(null))\n| project Workflow, Items, Accepted, Rejected, Pending, Other, AcceptanceRate, ZeroTouch, MedianHours, AicPerAcceptedOutcome\n| order by Items desc",
+        "size": 3,
+        "title": "Outcomes by workflow",
+        "noDataMessage": "No outcome evaluations in the selected range. Outcomes are re-evaluated weekly; try 7 days or more.",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Accepted",
+              "formatter": 8,
+              "formatOptions": {
+                "palette": "green"
+              },
+              "numberFormat": {
+                "unit": 0,
+                "options": {
+                  "style": "decimal",
+                  "maximumFractionDigits": 2
+                }
+              }
+            },
+            {
+              "columnMatch": "Rejected",
+              "formatter": 8,
+              "formatOptions": {
+                "palette": "redBright"
+              },
+              "numberFormat": {
+                "unit": 0,
+                "options": {
+                  "style": "decimal",
+                  "maximumFractionDigits": 2
+                }
+              }
+            },
+            {
+              "columnMatch": "AcceptanceRate",
+              "formatter": 18,
+              "formatOptions": {
+                "thresholdsOptions": "icons",
+                "thresholdsGrid": [
+                  {
+                    "operator": ">=",
+                    "thresholdValue": "80",
+                    "representation": "success",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": ">=",
+                    "thresholdValue": "50",
+                    "representation": "2",
+                    "text": "{0}{1}"
+                  },
+                  {
+                    "operator": "is Empty",
+                    "representation": "Blank",
+                    "text": ""
+                  },
+                  {
+                    "operator": "Default",
+                    "representation": "4",
+                    "text": "{0}{1}"
+                  }
+                ]
+              },
+              "numberFormat": {
+                "unit": 0,
+                "options": {
+                  "style": "decimal",
+                  "maximumFractionDigits": 2
+                }
+              }
+            },
+            {
+              "columnMatch": "AicPerAcceptedOutcome",
+              "formatter": 4,
+              "formatOptions": {
+                "palette": "orange"
+              },
+              "numberFormat": {
+                "unit": 0,
+                "options": {
+                  "style": "decimal",
+                  "maximumFractionDigits": 2
+                }
+              }
+            }
+          ],
+          "labelSettings": [
+            {
+              "columnId": "OutcomeStatus",
+              "label": "Outcome status"
+            },
+            {
+              "columnId": "ZeroTouch",
+              "label": "Zero touch"
+            },
+            {
+              "columnId": "MedianHours",
+              "label": "Median (h)"
+            },
+            {
+              "columnId": "IsVerdict",
+              "label": "Is verdict"
+            },
+            {
+              "columnId": "ResolutionHours",
+              "label": "Resolution (h)"
+            },
+            {
+              "columnId": "CostAic",
+              "label": "Cost AIC"
+            },
+            {
+              "columnId": "RunAic",
+              "label": "Run AIC"
+            },
+            {
+              "columnId": "CostAccepted",
+              "label": "Cost accepted"
+            },
+            {
+              "columnId": "AcceptanceRate",
+              "label": "Acceptance rate"
+            },
+            {
+              "columnId": "AicPerAcceptedOutcome",
+              "label": "AIC per accepted outcome"
+            }
+          ]
+        },
+        "crossComponentResources": [
+          "{Workspace}"
+        ]
+      },
+      "styleSettings": {
+        "x": 0,
+        "y": 433,
+        "w": 24,
+        "h": 7,
+        "showBorder": true,
+        "borderStyle": "lighter rounded shadow"
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "impact"
+      }
+    },
+    {
+      "type": 1,
+      "name": "group-va-impact-1-heading",
+      "content": {
+        "json": "### Overlap, review burden and audit"
+      },
+      "styleSettings": {
+        "x": 0,
+        "y": 440,
+        "w": 24,
+        "h": 2
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "impact"
+      }
+    },
+    {
+      "type": 3,
+      "name": "ghaw-041",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let ghawOutcomeItems = AppDependencies\n| where Name == \"gh-aw.outcome.evaluation\"\n| extend ItemId = tostring(Properties[\"gh-aw.monitor.outcome.item_id\"]),\n    CheckedAt = todatetime(Properties[\"gh-aw.monitor.outcome.checked_at\"])\n| summarize arg_max(CheckedAt, *) by ItemId\n| extend\n    Repository = tostring(Properties[\"gh-aw.outcome.repo\"]),\n    RunId = tostring(Properties[\"gh-aw.outcome.run_id\"]),\n    Workflow = tostring(Properties[\"gh-aw.outcome.workflow\"]),\n    OutputType = tostring(Properties[\"gh-aw.outcome.type\"]),\n    OutcomeStatus = tostring(Properties[\"gh-aw.outcome.outcome_status\"]),\n    Signal = tostring(Properties[\"gh-aw.outcome.signal\"]),\n    EvidenceStrength = tostring(Properties[\"gh-aw.outcome.evidence_strength\"]),\n    Url = tostring(Properties[\"gh-aw.outcome.url\"]),\n    CreatedAt = todatetime(Properties[\"gh-aw.outcome.created_at\"]),\n    ResolutionHours = todouble(Properties[\"gh-aw.outcome.resolution_sec\"]) / 3600.0,\n    PendingAgeDays = todouble(Properties[\"gh-aw.outcome.pending_age_sec\"]) / 86400.0,\n    ZeroTouch = tobool(Properties[\"gh-aw.outcome.zero_touch\"]),\n    Detail = tostring(Properties[\"gh-aw.outcome.detail\"]),\n    RunItemCount = tolong(Properties[\"gh-aw.monitor.outcome.run_item_count\"]),\n    RunAic = todouble(Properties[\"gh-aw.monitor.outcome.run_aic\"]),\n    HumanComments = tolong(Properties[\"gh-aw.monitor.outcome.human_comments\"]),\n    HumanEdits = tolong(Properties[\"gh-aw.monitor.outcome.human_edits\"]),\n    HumanReviews = tolong(Properties[\"gh-aw.monitor.outcome.human_reviews\"]),\n    Trigger = tostring(Properties[\"gh-aw.monitor.outcome.trigger\"]),\n    EvaluatorVersion = tostring(Properties[\"gh-aw.monitor.version\"]),\n    Excluded = tobool(Properties[\"gh-aw.monitor.excluded\"]),\n    ExcludeReason = tostring(Properties[\"gh-aw.monitor.exclude_reason\"])\n| extend IsVerdict = OutcomeStatus in (\"accepted\", \"rejected\")\n| project-away Properties, Measurements\n| where array_length(dynamic([{Repository}])) == 0 or \"*\" in (dynamic([{Repository}])) or Repository in (dynamic([{Repository}]))\n| where array_length(dynamic([{Workflow}])) == 0 or \"*\" in (dynamic([{Workflow}])) or Workflow in (dynamic([{Workflow}]));\nlet ghawOutcomes = ghawOutcomeItems | where not(Excluded);\nghawOutcomes | where isnotempty(Url)\n| summarize Workflows = dcount(Workflow), WorkflowNames = make_set(Workflow), Items = count(), Statuses = make_set(OutcomeStatus) by Url\n| where Workflows > 1\n| order by Workflows desc, Items desc",
+        "size": 0,
+        "title": "Overlap: objects acted on by more than one workflow",
+        "noDataMessage": "No object was acted on by more than one workflow.",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Url",
+              "formatter": 7,
+              "formatOptions": {
+                "linkTarget": "Url"
+              }
+            }
+          ],
+          "labelSettings": [
+            {
+              "columnId": "WorkflowNames",
+              "label": "Workflow names"
+            },
+            {
+              "columnId": "OutcomeStatus",
+              "label": "Outcome status"
+            },
+            {
+              "columnId": "Url",
+              "label": "URL"
+            }
+          ]
+        },
+        "crossComponentResources": [
+          "{Workspace}"
+        ]
+      },
+      "styleSettings": {
+        "x": 0,
+        "y": 442,
+        "w": 24,
+        "h": 7,
+        "showBorder": true,
+        "borderStyle": "lighter rounded shadow"
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "impact"
+      }
+    },
+    {
+      "type": 3,
+      "name": "ghaw-042",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let ghawOutcomeItems = AppDependencies\n| where Name == \"gh-aw.outcome.evaluation\"\n| extend ItemId = tostring(Properties[\"gh-aw.monitor.outcome.item_id\"]),\n    CheckedAt = todatetime(Properties[\"gh-aw.monitor.outcome.checked_at\"])\n| summarize arg_max(CheckedAt, *) by ItemId\n| extend\n    Repository = tostring(Properties[\"gh-aw.outcome.repo\"]),\n    RunId = tostring(Properties[\"gh-aw.outcome.run_id\"]),\n    Workflow = tostring(Properties[\"gh-aw.outcome.workflow\"]),\n    OutputType = tostring(Properties[\"gh-aw.outcome.type\"]),\n    OutcomeStatus = tostring(Properties[\"gh-aw.outcome.outcome_status\"]),\n    Signal = tostring(Properties[\"gh-aw.outcome.signal\"]),\n    EvidenceStrength = tostring(Properties[\"gh-aw.outcome.evidence_strength\"]),\n    Url = tostring(Properties[\"gh-aw.outcome.url\"]),\n    CreatedAt = todatetime(Properties[\"gh-aw.outcome.created_at\"]),\n    ResolutionHours = todouble(Properties[\"gh-aw.outcome.resolution_sec\"]) / 3600.0,\n    PendingAgeDays = todouble(Properties[\"gh-aw.outcome.pending_age_sec\"]) / 86400.0,\n    ZeroTouch = tobool(Properties[\"gh-aw.outcome.zero_touch\"]),\n    Detail = tostring(Properties[\"gh-aw.outcome.detail\"]),\n    RunItemCount = tolong(Properties[\"gh-aw.monitor.outcome.run_item_count\"]),\n    RunAic = todouble(Properties[\"gh-aw.monitor.outcome.run_aic\"]),\n    HumanComments = tolong(Properties[\"gh-aw.monitor.outcome.human_comments\"]),\n    HumanEdits = tolong(Properties[\"gh-aw.monitor.outcome.human_edits\"]),\n    HumanReviews = tolong(Properties[\"gh-aw.monitor.outcome.human_reviews\"]),\n    Trigger = tostring(Properties[\"gh-aw.monitor.outcome.trigger\"]),\n    EvaluatorVersion = tostring(Properties[\"gh-aw.monitor.version\"]),\n    Excluded = tobool(Properties[\"gh-aw.monitor.excluded\"]),\n    ExcludeReason = tostring(Properties[\"gh-aw.monitor.exclude_reason\"])\n| extend IsVerdict = OutcomeStatus in (\"accepted\", \"rejected\")\n| project-away Properties, Measurements\n| where array_length(dynamic([{Repository}])) == 0 or \"*\" in (dynamic([{Repository}])) or Repository in (dynamic([{Repository}]))\n| where array_length(dynamic([{Workflow}])) == 0 or \"*\" in (dynamic([{Workflow}])) or Workflow in (dynamic([{Workflow}]));\nlet ghawOutcomes = ghawOutcomeItems | where not(Excluded);\nghawOutcomes | where OutcomeStatus == \"accepted\"\n| summarize Accepted = count(), ZeroTouch = countif(ZeroTouch), Comments = sum(HumanComments), Edits = sum(HumanEdits), Reviews = sum(HumanReviews) by Workflow\n| order by Accepted desc",
+        "size": 0,
+        "title": "Review burden: human follow-up on accepted outputs",
+        "noDataMessage": "No outcome evaluations in the selected range. Outcomes are re-evaluated weekly; try 7 days or more.",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "labelSettings": [
+            {
+              "columnId": "OutcomeStatus",
+              "label": "Outcome status"
+            },
+            {
+              "columnId": "ZeroTouch",
+              "label": "Zero touch"
+            },
+            {
+              "columnId": "HumanComments",
+              "label": "Human comments"
+            },
+            {
+              "columnId": "HumanEdits",
+              "label": "Human edits"
+            },
+            {
+              "columnId": "HumanReviews",
+              "label": "Human reviews"
+            }
+          ]
+        },
+        "crossComponentResources": [
+          "{Workspace}"
+        ]
+      },
+      "styleSettings": {
+        "x": 0,
+        "y": 449,
+        "w": 24,
+        "h": 7,
+        "showBorder": true,
+        "borderStyle": "lighter rounded shadow"
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "impact"
+      }
+    },
+    {
+      "type": 3,
+      "name": "ghaw-043",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let ghawOutcomeItems = AppDependencies\n| where Name == \"gh-aw.outcome.evaluation\"\n| extend ItemId = tostring(Properties[\"gh-aw.monitor.outcome.item_id\"]),\n    CheckedAt = todatetime(Properties[\"gh-aw.monitor.outcome.checked_at\"])\n| summarize arg_max(CheckedAt, *) by ItemId\n| extend\n    Repository = tostring(Properties[\"gh-aw.outcome.repo\"]),\n    RunId = tostring(Properties[\"gh-aw.outcome.run_id\"]),\n    Workflow = tostring(Properties[\"gh-aw.outcome.workflow\"]),\n    OutputType = tostring(Properties[\"gh-aw.outcome.type\"]),\n    OutcomeStatus = tostring(Properties[\"gh-aw.outcome.outcome_status\"]),\n    Signal = tostring(Properties[\"gh-aw.outcome.signal\"]),\n    EvidenceStrength = tostring(Properties[\"gh-aw.outcome.evidence_strength\"]),\n    Url = tostring(Properties[\"gh-aw.outcome.url\"]),\n    CreatedAt = todatetime(Properties[\"gh-aw.outcome.created_at\"]),\n    ResolutionHours = todouble(Properties[\"gh-aw.outcome.resolution_sec\"]) / 3600.0,\n    PendingAgeDays = todouble(Properties[\"gh-aw.outcome.pending_age_sec\"]) / 86400.0,\n    ZeroTouch = tobool(Properties[\"gh-aw.outcome.zero_touch\"]),\n    Detail = tostring(Properties[\"gh-aw.outcome.detail\"]),\n    RunItemCount = tolong(Properties[\"gh-aw.monitor.outcome.run_item_count\"]),\n    RunAic = todouble(Properties[\"gh-aw.monitor.outcome.run_aic\"]),\n    HumanComments = tolong(Properties[\"gh-aw.monitor.outcome.human_comments\"]),\n    HumanEdits = tolong(Properties[\"gh-aw.monitor.outcome.human_edits\"]),\n    HumanReviews = tolong(Properties[\"gh-aw.monitor.outcome.human_reviews\"]),\n    Trigger = tostring(Properties[\"gh-aw.monitor.outcome.trigger\"]),\n    EvaluatorVersion = tostring(Properties[\"gh-aw.monitor.version\"]),\n    Excluded = tobool(Properties[\"gh-aw.monitor.excluded\"]),\n    ExcludeReason = tostring(Properties[\"gh-aw.monitor.exclude_reason\"])\n| extend IsVerdict = OutcomeStatus in (\"accepted\", \"rejected\")\n| project-away Properties, Measurements\n| where array_length(dynamic([{Repository}])) == 0 or \"*\" in (dynamic([{Repository}])) or Repository in (dynamic([{Repository}]))\n| where array_length(dynamic([{Workflow}])) == 0 or \"*\" in (dynamic([{Workflow}])) or Workflow in (dynamic([{Workflow}]));\nlet ghawOutcomes = ghawOutcomeItems | where not(Excluded);\nghawOutcomes\n| where OutcomeStatus == \"rejected\" or (OutcomeStatus == \"pending\" and PendingAgeDays > 7)\n| project CheckedAt, Workflow, OutputType, OutcomeStatus, Signal, Detail, PendingAgeDays = round(PendingAgeDays, 1), Url,\n          RunUrl = strcat(\"https://github.com/\", Repository, \"/actions/runs/\", RunId)\n| order by CheckedAt desc",
+        "size": 0,
+        "title": "Rejected and stale pending outputs",
+        "noDataMessage": "No rejected or stale pending outputs.",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Url",
+              "formatter": 7,
+              "formatOptions": {
+                "linkTarget": "Url"
+              }
+            },
+            {
+              "columnMatch": "RunUrl",
+              "formatter": 7,
+              "formatOptions": {
+                "linkTarget": "Url",
+                "linkLabel": "Open run"
+              }
+            }
+          ],
+          "filter": true,
+          "labelSettings": [
+            {
+              "columnId": "OutcomeStatus",
+              "label": "Outcome status"
+            },
+            {
+              "columnId": "PendingAgeDays",
+              "label": "Pending age (days)"
+            },
+            {
+              "columnId": "CheckedAt",
+              "label": "Checked at"
+            },
+            {
+              "columnId": "OutputType",
+              "label": "Output type"
+            },
+            {
+              "columnId": "RunUrl",
+              "label": "Run URL"
+            },
+            {
+              "columnId": "RunId",
+              "label": "Run ID"
+            },
+            {
+              "columnId": "Url",
+              "label": "URL"
+            }
+          ]
+        },
+        "crossComponentResources": [
+          "{Workspace}"
+        ]
+      },
+      "styleSettings": {
+        "x": 0,
+        "y": 456,
+        "w": 24,
+        "h": 7,
+        "showBorder": true,
+        "borderStyle": "lighter rounded shadow"
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "impact"
+      }
+    },
+    {
+      "type": 3,
+      "name": "ghaw-044",
+      "content": {
+        "version": "KqlItem/1.0",
+        "query": "let ghawOutcomeItems = AppDependencies\n| where Name == \"gh-aw.outcome.evaluation\"\n| extend ItemId = tostring(Properties[\"gh-aw.monitor.outcome.item_id\"]),\n    CheckedAt = todatetime(Properties[\"gh-aw.monitor.outcome.checked_at\"])\n| summarize arg_max(CheckedAt, *) by ItemId\n| extend\n    Repository = tostring(Properties[\"gh-aw.outcome.repo\"]),\n    RunId = tostring(Properties[\"gh-aw.outcome.run_id\"]),\n    Workflow = tostring(Properties[\"gh-aw.outcome.workflow\"]),\n    OutputType = tostring(Properties[\"gh-aw.outcome.type\"]),\n    OutcomeStatus = tostring(Properties[\"gh-aw.outcome.outcome_status\"]),\n    Signal = tostring(Properties[\"gh-aw.outcome.signal\"]),\n    EvidenceStrength = tostring(Properties[\"gh-aw.outcome.evidence_strength\"]),\n    Url = tostring(Properties[\"gh-aw.outcome.url\"]),\n    CreatedAt = todatetime(Properties[\"gh-aw.outcome.created_at\"]),\n    ResolutionHours = todouble(Properties[\"gh-aw.outcome.resolution_sec\"]) / 3600.0,\n    PendingAgeDays = todouble(Properties[\"gh-aw.outcome.pending_age_sec\"]) / 86400.0,\n    ZeroTouch = tobool(Properties[\"gh-aw.outcome.zero_touch\"]),\n    Detail = tostring(Properties[\"gh-aw.outcome.detail\"]),\n    RunItemCount = tolong(Properties[\"gh-aw.monitor.outcome.run_item_count\"]),\n    RunAic = todouble(Properties[\"gh-aw.monitor.outcome.run_aic\"]),\n    HumanComments = tolong(Properties[\"gh-aw.monitor.outcome.human_comments\"]),\n    HumanEdits = tolong(Properties[\"gh-aw.monitor.outcome.human_edits\"]),\n    HumanReviews = tolong(Properties[\"gh-aw.monitor.outcome.human_reviews\"]),\n    Trigger = tostring(Properties[\"gh-aw.monitor.outcome.trigger\"]),\n    EvaluatorVersion = tostring(Properties[\"gh-aw.monitor.version\"]),\n    Excluded = tobool(Properties[\"gh-aw.monitor.excluded\"]),\n    ExcludeReason = tostring(Properties[\"gh-aw.monitor.exclude_reason\"])\n| extend IsVerdict = OutcomeStatus in (\"accepted\", \"rejected\")\n| project-away Properties, Measurements\n| where array_length(dynamic([{Repository}])) == 0 or \"*\" in (dynamic([{Repository}])) or Repository in (dynamic([{Repository}]))\n| where array_length(dynamic([{Workflow}])) == 0 or \"*\" in (dynamic([{Workflow}])) or Workflow in (dynamic([{Workflow}]));\nghawOutcomeItems | where Excluded\n| project CheckedAt, Workflow, ExcludeReason, OutputType, OutcomeStatus, Signal, Url, RunId\n| order by CheckedAt desc",
+        "size": 3,
+        "title": "Excluded outputs (audit)",
+        "noDataMessage": "No outputs were excluded.",
+        "timeContextFromParameter": "TimeRange",
+        "queryType": 0,
+        "resourceType": "microsoft.operationalinsights/workspaces",
+        "visualization": "table",
+        "gridSettings": {
+          "formatters": [
+            {
+              "columnMatch": "Url",
+              "formatter": 7,
+              "formatOptions": {
+                "linkTarget": "Url"
+              }
+            }
+          ],
+          "labelSettings": [
+            {
+              "columnId": "CheckedAt",
+              "label": "Checked at"
+            },
+            {
+              "columnId": "ExcludeReason",
+              "label": "Exclude reason"
+            },
+            {
+              "columnId": "OutputType",
+              "label": "Output type"
+            },
+            {
+              "columnId": "OutcomeStatus",
+              "label": "Outcome status"
+            },
+            {
+              "columnId": "RunId",
+              "label": "Run ID"
+            },
+            {
+              "columnId": "Url",
+              "label": "URL"
+            }
+          ]
+        },
+        "crossComponentResources": [
+          "{Workspace}"
+        ]
+      },
+      "styleSettings": {
+        "x": 0,
+        "y": 463,
+        "w": 24,
+        "h": 7,
+        "showBorder": true,
+        "borderStyle": "lighter rounded shadow"
+      },
+      "conditionalVisibility": {
+        "parameterName": "Tab",
+        "comparison": "isEqualTo",
+        "value": "impact"
       }
     },
     {
